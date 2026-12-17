@@ -68,6 +68,7 @@ class HttpServer:
 
         self.host = host
         self.port = port
+        self._shutdown_event = None
         self.validate_server = {}
         self.configure_routes()
         self.qq_mod = qq_mod
@@ -605,5 +606,25 @@ data: {ret}\n\n'''
                 return response
 
     async def run(self):
-        """在后台以独立端口运行 Web 服务（HoshinoBot 插件模式）。"""
-        await self.quart.run_task(host=self.host, port=self.port)
+        """在后台以独立端口运行 Web 服务（HoshinoBot 插件模式）。
+
+        必须显式传入 shutdown_trigger：Hypercorn 在它为 None 时会在当前事件循环上
+        用 add_signal_handler 接管 SIGINT/SIGTERM，覆盖 NoneBot/asyncio 的退出信号
+        处理，结果 Ctrl+C 只能让 Quart 自己停掉，bot 主进程再也收不到退出信号、
+        一直挂着退不出去。传入自己的事件后信号仍由宿主进程处理，宿主关闭时调用
+        stop() 让 Web 服务一起退出即可。
+        """
+        self._shutdown_event = asyncio.Event()
+        try:
+            await self.quart.run_task(
+                host=self.host,
+                port=self.port,
+                shutdown_trigger=self._shutdown_event.wait,
+            )
+        finally:
+            self._shutdown_event = None
+
+    def stop(self):
+        """请求关闭 Web 服务（由宿主进程在 shutdown 阶段调用）。"""
+        if self._shutdown_event is not None:
+            self._shutdown_event.set()

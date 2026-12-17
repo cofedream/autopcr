@@ -20,6 +20,7 @@ import aiofiles
 
 from io import BytesIO
 from PIL import Image
+import nonebot
 import hoshino
 from hoshino import HoshinoBot, Service, priv, R
 from hoshino.service import on_startup
@@ -108,13 +109,41 @@ sv = Service(
     help_=sv_help  # 帮助文本
 )
 
+_web_server_task: asyncio.Task = None
+
+
+def _on_web_server_done(task: asyncio.Task):
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.error(f"自动清日常 Web 服务异常退出：{type(exc).__name__}: {exc}")
+
+
 @on_startup
 async def init():
+    global _web_server_task
     await db_start()
     from .autopcr.module.crons import queue_crons
     queue_crons()
-    asyncio.create_task(server.run())
+    _web_server_task = asyncio.create_task(server.run())
+    _web_server_task.add_done_callback(_on_web_server_done)
+    nonebot.get_driver().on_shutdown(_stop_web_server)
     logger.info(f"自动清日常 Web 服务已启动：{SERVER_HOST}:{SERVER_PORT}/daily/login")
+
+
+async def _stop_web_server():
+    server.stop()
+    task = _web_server_task
+    if task is None or task.done():
+        return
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=5)
+    except asyncio.TimeoutError:
+        logger.warning("自动清日常 Web 服务 5s 内未退出，强制取消")
+        task.cancel()
+    except Exception as exc:
+        logger.error(f"自动清日常 Web 服务关闭异常：{type(exc).__name__}: {exc}")
 
 class BotEvent:
     def __init__(self): ...
