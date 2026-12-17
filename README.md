@@ -48,6 +48,7 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
    # 前端默认从 cofedream/AutoPCR_Web 的最新 release 下载
    $PY _download_web.py
    # 也可直接装本地构建产物（先在 AutoPCR_Web 里 pnpm install && pnpm build）
+   # 注意：前端构建时的 AUTOPCR_URL_PREFIX 必须与后端配置一致（默认 /autopcr）
    $PY _download_web.py /path/to/AutoPCR_Web
    # 或本地 zip（release 的 web.zip，或自己打的 zip）
    $PY _download_web.py /path/to/web.zip
@@ -77,6 +78,7 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
    |---|---|---|
    | `AUTOPCR_SERVER_HOST` | Web 服务监听地址 | `0.0.0.0` |
    | `AUTOPCR_SERVER_PORT` | Web 服务监听端口 | `13200` |
+   | `AUTOPCR_URL_PREFIX` | Web 服务挂载前缀（`/` 表示根路径） | `/autopcr` |
    | `AUTOPCR_SERVER_DEBUG_LOG` | 是否输出 Debug 日志 | `false` |
    | `AUTOPCR_SERVER_ALLOW_REGISTER` | 是否允许网页注册 | `true` |
    | `AUTOPCR_SERVER_SUPERUSER` | 无条件管理员用户（vuin） | 空 |
@@ -89,7 +91,10 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
 ## Web 服务与身份说明
 
 - 插件启动时会用自带的 Quart 应用在 `AUTOPCR_SERVER_HOST:AUTOPCR_SERVER_PORT` 上**独立起 Web 服务**，
-  提供登录、注册、验证码回调与日常配置页面（`/daily/login`）；不再挂载到 Bot 进程的 ASGI app 上。
+  提供登录、注册、验证码回调与日常配置页面（默认 `/autopcr/login`，前缀由 `AUTOPCR_URL_PREFIX` 配置）；
+  不再挂载到 Bot 进程的 ASGI app 上。
+- 修改 `AUTOPCR_URL_PREFIX` 时，AutoPCR_Web 前端也必须用相同的 `AUTOPCR_URL_PREFIX`
+  （默认 `/autopcr`）重新构建并执行 `_download_web.py` 安装，反向代理路径也要同步。
 - 登录 / 注册 / 绑定指令里的“QQ”在魔改 HoshinoBot 下指 **vuin**（Bot 侧稳定虚拟 QQ 号，
   发 `/me` 可查看），不是真实 QQ 号。账号数据仍以该标识为 owner。
 - 验证码链接（`check_validate`）依赖 `AUTOPCR_PUBLIC_ADDRESS` 能被手机访问，请确保端口或反向代理可达。
