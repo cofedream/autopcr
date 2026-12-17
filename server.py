@@ -34,6 +34,7 @@ from .autopcr.constants import (
     USE_HTTPS,
     SERVER_HOST,
     SERVER_PORT,
+    URL_PREFIX,
 )
 
 address = ENV_PUBLIC_ADDRESS or None  # 环境变量AUTOPCR_PUBLIC_ADDRESS，不填则会自动尝试获取
@@ -95,7 +96,7 @@ if address is None:
 if address is None:
     address = "127.0.0.1"
 
-address = ("https://" if useHttps else "http://") + address + "/daily/"
+address = ("https://" if useHttps else "http://") + address + URL_PREFIX + "/"
 
 validate = ""
 
@@ -129,7 +130,7 @@ async def init():
     _web_server_task = asyncio.create_task(server.run())
     _web_server_task.add_done_callback(_on_web_server_done)
     nonebot.get_driver().on_shutdown(_stop_web_server)
-    logger.info(f"自动清日常 Web 服务已启动：{SERVER_HOST}:{SERVER_PORT}/daily/login")
+    logger.info(f"自动清日常 Web 服务已启动：{SERVER_HOST}:{SERVER_PORT}{URL_PREFIX}/login")
 
 
 async def _stop_web_server():
@@ -241,7 +242,7 @@ async def check_validate(botev: BotEvent, qq: str, cnt: int = 1):
                 continue
 
             url = validate.url
-            url = address + url.lstrip("/daily/")
+            url = address + url.removeprefix(URL_PREFIX).lstrip("/")
             
             msg=f"pcr账号登录需要验证码，请点击以下链接在120秒内完成认证:\n{url}"
             await botev.send(msg)

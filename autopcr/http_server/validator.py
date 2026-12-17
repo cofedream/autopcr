@@ -8,6 +8,7 @@ from collections import defaultdict
 from ..sdk.validator import remoteValidator, localValidator
 from ..sdk.bsgamesdk import captch
 from ..util.logger import instance as logger
+from ..constants import URL_PREFIX
 
 @dataclass_json
 @dataclass
@@ -56,7 +57,7 @@ async def manualValidator(qq):
     userid = cap['gt_user_id']
 
     id = questutils.create_quest_token()
-    url = f"/daily/validate?id={id}&captcha_type=1&challenge={challenge}&gt={gt}&userid={userid}&gs=1"
+    url = f"{URL_PREFIX}/validate?id={id}&captcha_type=1&challenge={challenge}&gt={gt}&userid={userid}&gs=1"
     validate_dict[qq].append(ValidateInfo(
             id=id,
             challenge=challenge,

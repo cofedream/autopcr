@@ -1,7 +1,7 @@
 #type: ignore
 from typing import List
 from .assetmgr import instance as assetmgr
-from ..constants import CACHE_DIR
+from ..constants import CACHE_DIR, URL_PREFIX
 from pathlib import Path
 from PIL import Image
 
@@ -33,7 +33,7 @@ class imagemgr:
             unit_id //= 100
         star = next((s for s in [6, 3, 1] if s <= star), 3)
         unit = unit_id * 100 + star * 10 + 1
-        url = f"/daily/image/unit_icon_unit_{unit}.png"
+        url = f"{URL_PREFIX}/image/unit_icon_unit_{unit}.png"
         return url
 
     async def unit_icon(self, unit_id: int, star: int = 3) -> Image:

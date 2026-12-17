@@ -9,6 +9,18 @@ import logging
 SERVER_PORT = int(os.getenv("AUTOPCR_SERVER_PORT", "13200"))
 SERVER_HOST = os.getenv("AUTOPCR_SERVER_HOST", "0.0.0.0")
 
+# Web 服务的挂载前缀（默认 /autopcr；置为 / 表示挂在根路径）。
+# 前端构建时需使用同名环境变量 AUTOPCR_URL_PREFIX 保持一致。
+def _normalize_url_prefix(value: str) -> str:
+    value = (value or "").strip()
+    if not value or value == "/":
+        return ""
+    if not value.startswith("/"):
+        value = "/" + value
+    return value.rstrip("/")
+
+URL_PREFIX = _normalize_url_prefix(os.getenv("AUTOPCR_URL_PREFIX", "/autopcr"))
+
 CLIENT_POOL_SIZE_MAX = 100
 CLIENT_POOL_MAX_AGE = 3600 * 24
 CLIENT_POOL_MAX_CLIENT_ALIVE = 10

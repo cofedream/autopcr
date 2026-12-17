@@ -13,7 +13,7 @@ from quart_compress import Compress
 from quart_rate_limiter import RateLimiter, rate_limit, RateLimitExceeded
 
 from .validator import validate_dict, ValidateInfo, validate_ok_dict, enable_manual_validator
-from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER, CHANNEL_OPTION, BSDK
+from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER, CHANNEL_OPTION, BSDK, URL_PREFIX
 from ..module.accountmgr import Account, AccountManager, instance as usermgr, AccountException, UserData, \
     PermissionLimitedException, UserDisabledException, UserException
 from ..util.draw import instance as drawer
@@ -37,7 +37,7 @@ class HttpServer:
         self.api_limit = Blueprint('api_limit', __name__, url_prefix = "/")
         self.api = Blueprint('api', __name__, url_prefix = "/api")
 
-        self.app = Blueprint('app', __name__, url_prefix = "/daily")
+        self.app = Blueprint('app', __name__, url_prefix = URL_PREFIX or None)
 
         self.quart = quart.Quart(__name__)
         QuartAuth(self.quart, cookie_secure=False)
@@ -394,7 +394,7 @@ class HttpServer:
         @HttpServer.wrapaccount(readonly= True)
         async def daily_result_list(mgr: Account):
             resp = mgr.get_daily_result_list()
-            resp = [r.response('/daily/api/account/{}' + '/daily_result/' + str(r.key)) for r in resp]
+            resp = [r.response(f'{URL_PREFIX}/api/account/{{}}' + '/daily_result/' + str(r.key)) for r in resp]
             return resp, 200
 
         @self.api.route('/account/<string:acc>/daily_result/<string:key>', methods = ['GET'])
@@ -422,7 +422,7 @@ class HttpServer:
             order = data.get("order", "")
             await mgr.do_from_key(deepcopy(mgr.config), order, mgr._parent.secret.clan)
             resp = mgr.get_single_result_list(order)
-            resp = [r.response('/daily/api/account/{}' + f'/single_result/{order}/{r.key}') for r in resp]
+            resp = [r.response(f'{URL_PREFIX}/api/account/{{}}' + f'/single_result/{order}/{r.key}') for r in resp]
             return resp, 200
 
         @self.api.route('/account/<string:acc>/single_result/<string:order>', methods = ['GET'])
@@ -431,7 +431,7 @@ class HttpServer:
         @HttpServer.wrapaccount(readonly= True)
         async def single_result_list(mgr: Account, order: str):
             resp = mgr.get_single_result_list(order)
-            resp = [r.response('/daily/api/account/{}' + f'/single_result/{order}/{r.key}') for r in resp]
+            resp = [r.response(f'{URL_PREFIX}/api/account/{{}}' + f'/single_result/{order}/{r.key}') for r in resp]
             return resp, 200
 
         @self.api.route('/account/<string:acc>/single_result/<string:order>/<string:key>', methods = ['GET'])
