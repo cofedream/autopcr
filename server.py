@@ -369,6 +369,7 @@ def wrap_accountmgr(func):
             await botev.finish(f"未找到{target_qq}的账号，请发送【{prefix}配置日常】进行配置")
 
         async with usermgr.load(target_qq, readonly=True) as accmgr:
+            await accmgr.sync_pcr_accounts()
             await func(botev = botev, accmgr = accmgr, *args, **kwargs)
 
     wrapper.__name__ = func.__name__
@@ -537,7 +538,7 @@ async def query_clan_battle_forbidden(botev: BotEvent):
         async with usermgr.load(qq, readonly=True) as accmgr:
             for alias in accmgr.accounts():
                 async with accmgr.load(alias, readonly=True) as acc:
-                    if acc.is_clan_battle_forbidden():
+                    if await acc.is_clan_battle_forbidden():
                         content.append(f"{acc.qq}  {acc.alias} ")
     img = outp_b64(await drawer.draw_msgs(content))
     await botev.finish(img)
@@ -559,7 +560,7 @@ async def query_group_clan_battle_forbidden(botev: BotEvent):
             async with usermgr.load(qq, readonly=True) as accmgr:
                 for alias in accmgr.accounts():
                     async with accmgr.load(alias, readonly=True) as acc:
-                        msg = "仅限管理员" if acc.is_clan_battle_forbidden() else ""
+                        msg = "仅限管理员" if await acc.is_clan_battle_forbidden() else ""
                         content.append([name, qq, alias, msg])
         else:
             content.append([name, qq, "" ,""])
@@ -598,7 +599,7 @@ async def clean_ghost(botev: BotEvent):
         msg.append("未找到内鬼")
     else:
         for qq in msg:
-            usermgr.delete(qq)
+            await usermgr.delete(qq)
         msg = [f"已清除{len(msg)}个内鬼:"] + msg
     await botev.finish(" ".join(msg))
 

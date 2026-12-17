@@ -36,9 +36,27 @@ class sdkclient:
             raise ValueError(f"Invalid platform {info.type}")
         self._account = info
         self.post_login_evts: List[Callable[[], Coroutine[Any, Any, None]]] = []
+        self.post_login_result_evts: List[Callable[[str, str], Coroutine[Any, Any, None]]] = []
+        self.post_game_login_evts: List[Callable[[Any, Any], Coroutine[Any, Any, None]]] = []
 
     def append_post_login(self, evt: Callable[[], Coroutine[Any, Any, None]]):
         self.post_login_evts.append(evt)
+
+    def append_post_login_result(self, evt: Callable[[str, str], Coroutine[Any, Any, None]]):
+        """注册 B 站登录成功后的回调，参数为 ``(uid, access_key)``。"""
+        self.post_login_result_evts.append(evt)
+
+    async def invoke_post_login_result(self, uid: str, access_key: str):
+        for evt in self.post_login_result_evts:
+            await evt(uid, access_key)
+
+    def append_post_game_login(self, evt: Callable[[Any, Any], Coroutine[Any, Any, None]]):
+        """注册游戏登录成功后的回调，参数为 ``(viewer_id, user_name)``。"""
+        self.post_game_login_evts.append(evt)
+
+    async def invoke_post_game_login(self, viewer_id: Any, user_name: Any):
+        for evt in self.post_game_login_evts:
+            await evt(viewer_id, user_name)
 
     '''
     returns: uid, access_key

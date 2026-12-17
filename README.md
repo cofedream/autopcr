@@ -94,6 +94,29 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
   发 `/me` 可查看），不是真实 QQ 号。账号数据仍以该标识为 owner。
 - 验证码链接（`check_validate`）依赖 `AUTOPCR_PUBLIC_ADDRESS` 能被手机访问，请确保端口或反向代理可达。
 
+## 账号管理（共享 pcr-account）
+
+游戏的绑定凭据统一放在 [pcr-account](https://github.com/cofedream/pcr-account) 的共享账号库
+（`pcr_account.db`）里，autopcr 只保留自己的网页用户（注册 / 登录 / 权限）、账号昵称
+（alias）、日常配置与结果文件，以及自己的 `pcrclient` / `datamgr`：
+
+- 通过 pcr-account 插件【绑定账号】/【B绑定账号】/【渠绑定账号】绑定的账号会自动出现在
+  autopcr 的账号列表里（首次同步用游戏昵称作为昵称，重名自动加后缀），不需要在网页重复输入；
+- 网页端保存 / 修改账号平台与账号密码时，会调用 pcr_account 的绑定接口校验并写入共享账号库，
+  成功后同一账号可被 kanna 等插件复用；密码不再保存在 `cache/http_server/` 的账号 JSON 里；
+- 网页端切换默认账号会同步到 pcr_account；删除账号（或清空账号 / 删除用户）会同时解绑
+  pcr_account 里的对应账号，**会影响共用同一账号库的其它插件**，操作前请确认；
+- 登录仍走 autopcr 自己的协议层与验证码流程：B 服账号有续期账密时用 B 站账密登录（登录成功后
+  会把最新 uid / access_key 回写共享库），只有 uid / access_key 时使用免登录方式，渠道服用
+  login_id / token；
+- 兼容旧版本本地账号文件：官服免登录 / 渠道服账号会在同步时自动导入共享账号库并清掉本地明文；
+  官服 B 站账密账号在首次登录成功后自动回写，也可以在网页端重新保存一次完成迁移。
+
+首次使用 / 网页端绑定 B 站账密时，过码沿用 pcr-account 的配置（`token.json` 或 pcr-account
+插件注入的私聊通知）。多个插件要真正共用同一个账号库，建议在 HoshinoBot 的 `.env` 里统一设置
+`PCR_ACCOUNT_DATA_DIR` 指向同一目录（例如 pcr-account 插件的 `data/`）；未设置时跟随
+pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
+
 ## 已移除的能力
 
 - 独立 HTTP 服务器启动入口（原 `_httpserver_test.py` / `autopcr/http_server/httpserver_test.py`）。

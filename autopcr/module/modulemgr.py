@@ -79,7 +79,7 @@ class ModuleManager:
     async def save_single_result(self, key: str, resp: ModuleResult) -> ModuleResultInfo: ...
 
     @abstractmethod
-    def is_clan_battle_forbidden(self) -> bool: ...
+    async def is_clan_battle_forbidden(self) -> bool: ...
 
     def __init__(self, config: dict):
         from .modulelistmgr import ModuleListManager
@@ -140,7 +140,7 @@ class ModuleManager:
     async def do_task(self, config: dict, modules: List[Module], isAdminCall: bool = False) -> TaskResult:
         await db.enter_cache_scope()
         try:
-            if db.is_clan_battle_time() and self.is_clan_battle_forbidden() and not isAdminCall:
+            if db.is_clan_battle_time() and await self.is_clan_battle_forbidden() and not isAdminCall:
                 key = 'clan_battle' if not modules else modules[0].key
                 return TaskResult(
                     order = [key],

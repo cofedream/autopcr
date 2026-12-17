@@ -17,6 +17,7 @@ class bsdkclient(sdkclient):
             self.logger.error(resp['message'])
             raise PanicError(resp['message'])
 
+        await self.invoke_post_login_result(resp['uid'], resp['access_key'])
         return resp['uid'], resp['access_key']
 
     @property

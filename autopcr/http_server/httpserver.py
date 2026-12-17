@@ -13,7 +13,7 @@ from quart_compress import Compress
 from quart_rate_limiter import RateLimiter, rate_limit, RateLimitExceeded
 
 from .validator import validate_dict, ValidateInfo, validate_ok_dict, enable_manual_validator
-from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER
+from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER, CHANNEL_OPTION, BSDK
 from ..module.accountmgr import Account, AccountManager, instance as usermgr, AccountException, UserData, \
     PermissionLimitedException, UserDisabledException, UserException
 from ..util.draw import instance as drawer
@@ -112,6 +112,11 @@ class HttpServer:
             async def inner(*args, **kwargs):
                 qid: str = current_user.auth_id
                 async with usermgr.load(qid, readonly) as mgr:
+                    try:
+                        await mgr.sync_pcr_accounts()
+                    except Exception as e:
+                        # 同步共享账号失败不应阻止网页继续查看旧配置
+                        logger.exception(e)
                     return await func(accountmgr = mgr, *args, **kwargs)
             inner.__name__ = func.__name__
             return inner
@@ -257,7 +262,7 @@ class HttpServer:
             data = await request.get_json()
             default_accont = data.get('default_account', '')
             if default_accont:
-                accountmgr.set_default_account(default_accont)
+                await accountmgr.set_default_account(default_accont)
             password = data.get('password', '')
             if password:
                 accountmgr.set_password(password)
@@ -290,7 +295,7 @@ class HttpServer:
         @HttpServer.login_required()
         @HttpServer.wrapaccountmgr()
         async def delete_qq(accountmgr: AccountManager):
-            accountmgr.delete_mgr()
+            await accountmgr.delete_mgr()
             logout_user()
             return "删除QQ成功", 200
 
@@ -298,7 +303,7 @@ class HttpServer:
         @HttpServer.login_required()
         @HttpServer.wrapaccountmgr()
         async def delete_account(accountmgr: AccountManager):
-            accountmgr.delete_all_accounts()
+            await accountmgr.delete_all_accounts()
             return "删除账号成功", 200
 
         @self.api.route('/account/sync', methods = ["POST"])
@@ -321,7 +326,7 @@ class HttpServer:
         @HttpServer.wrapaccountmgr(readonly = True)
         @HttpServer.wrapaccount(readonly=True)
         async def get_account(account: Account):
-            return account.generate_info(), 200
+            return await account.generate_info(), 200
 
         @self.api.route('/account/<string:acc>', methods = ["PUT", "DELETE"])
         @HttpServer.login_required()
@@ -330,17 +335,31 @@ class HttpServer:
         async def update_account(account: Account):
             if request.method == "PUT":
                 data = await request.get_json()
-                if 'username' in data:
-                    account.data.username = data['username']
-                if 'password' in data and data['password'] != '*' * 8:
-                    account.data.password = data['password']
-                if 'channel' in data:
-                    account.data.channel = data['channel']
+                current = await account.generate_info()
+                username = str(data.get('username', current.get('username', '')))
+                channel = str(data.get('channel', current.get('channel', BSDK)))
+                raw_password = data.get('password', '')
+                if not isinstance(raw_password, str):
+                    raw_password = str(raw_password or '')
+                if channel not in CHANNEL_OPTION:
+                    raise AccountException(f"未知服务器{channel}")
+                masked = raw_password == '*' * 8
+                creds_changed = (
+                    username != current.get('username', '')
+                    or channel != current.get('channel', '')
+                )
+                if raw_password and not masked:
+                    # 账号密码统一写入共享的 pcr_account 账号库
+                    await account.update_credentials(username, raw_password, channel)
+                elif creds_changed:
+                    if not raw_password:
+                        raise AccountException("请填写密码")
+                    raise AccountException("修改账号或平台时请重新填写密码")
                 if 'batch_accounts' in data:
                     account.data.batch_accounts = data['batch_accounts']
                 return "保存账户信息成功", 200
             elif request.method == "DELETE":
-                account.delete()
+                await account.delete()
                 return "删除账户信息成功", 200
             else:
                 return "", 404
@@ -367,7 +386,7 @@ class HttpServer:
         @HttpServer.wrapaccount()
         async def do_daily(mgr: Account):
             await mgr.do_daily(mgr._parent.secret.clan)
-            return mgr.generate_result_info(), 200
+            return await mgr.generate_result_info(), 200
 
         @self.api.route('/account/<string:acc>/daily_result', methods = ['GET'])
         @HttpServer.login_required()
@@ -440,6 +459,10 @@ class HttpServer:
             results = []
             for qid in qids:
                 async with usermgr.load(qid, readonly=True) as mgr:
+                    try:
+                        await mgr.sync_pcr_accounts()
+                    except Exception as e:
+                        logger.exception(e)
                     result = {
                         "qq": qid,
                         "admin": mgr.is_admin(),
@@ -497,7 +520,7 @@ class HttpServer:
                 return "无法删除自己", 403
             if qid == SUPERUSER:
                 return "不可删除超级管理员", 403
-            usermgr.delete(qid)
+            await usermgr.delete(qid)
             return "删除用户成功", 200
 
         @self.api.route('/query_validate', methods = ['GET'])

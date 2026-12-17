@@ -107,7 +107,8 @@ class sessionmgr(Component[apiclient]):
 
                 req = LoadIndexRequest()
                 req.carrier = "OPPO"
-                self.session_expire_time = (await next.request(req)).daily_reset_time
+                index_resp = await next.request(req)
+                self.session_expire_time = index_resp.daily_reset_time
 
                 req = HomeIndexRequest()
                 req.message_id = 1
@@ -126,6 +127,15 @@ class sessionmgr(Component[apiclient]):
                 resp = await next.request(req)
 
                 self._logged = True
+                try:
+                    user_info = getattr(index_resp, 'user_info', None)
+                    if user_info is not None:
+                        await self.sdk.invoke_post_game_login(
+                            getattr(user_info, 'viewer_id', None),
+                            getattr(user_info, 'user_name', None),
+                        )
+                except Exception as e:
+                    logger.exception(e)
                 break
             except ApiException as e:
                 if "维护" in str(e):

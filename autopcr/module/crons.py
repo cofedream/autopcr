@@ -70,6 +70,7 @@ async def _run_crons(cur: datetime.datetime):
         accountmgr = usermgr.load(qid, readonly=True)
         await accountmgr.__aenter__()
         try:
+            await accountmgr.sync_pcr_accounts()
             accounts_to_run = []
             for account in accountmgr.accounts():
                 async with accountmgr.load(account, readonly=True) as mgr:
