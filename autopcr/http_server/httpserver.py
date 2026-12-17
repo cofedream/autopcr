@@ -76,6 +76,8 @@ class HttpServer:
 
         enable_manual_validator()
 
+        self.quart.register_blueprint(self.app)
+
     def consume_register_rate_limit(self):
         key = request.access_route[0]
         now = asyncio.get_running_loop().time()
@@ -602,6 +604,6 @@ data: {ret}\n\n'''
                 response.cache_control.max_age = 0
                 return response
 
-    def run_forever(self, loop):
-        self.quart.register_blueprint(self.app)
-        self.quart.run(host=self.host, port=self.port, loop=loop)
+    async def run(self):
+        """在后台以独立端口运行 Web 服务（HoshinoBot 插件模式）。"""
+        await self.quart.run_task(host=self.host, port=self.port)

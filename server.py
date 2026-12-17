@@ -20,31 +20,26 @@ import aiofiles
 
 from io import BytesIO
 from PIL import Image
-import nonebot
-from nonebot import on_startup
 import hoshino
 from hoshino import HoshinoBot, Service, priv, R
+from hoshino.service import on_startup
 from hoshino.util import escape
 from hoshino.typing import CQEvent
-from quart_auth import QuartAuth
-from quart_rate_limiter import RateLimiter
-from quart_compress import Compress
-import secrets
 from .autopcr.util.pcr_data import get_id_from_name
 import traceback
 from .autopcr.util.logger import instance as logger
-from .autopcr.constants import PUBLIC_ADDRESS as ENV_PUBLIC_ADDRESS, USE_HTTPS
+from .autopcr.constants import (
+    PUBLIC_ADDRESS as ENV_PUBLIC_ADDRESS,
+    USE_HTTPS,
+    SERVER_HOST,
+    SERVER_PORT,
+)
 
 address = ENV_PUBLIC_ADDRESS or None  # 环境变量AUTOPCR_PUBLIC_ADDRESS，不填则会自动尝试获取
 useHttps = bool(USE_HTTPS)
 
-server = HttpServer(qq_mod=True)
-app = nonebot.get_bot().server_app
-QuartAuth(app, cookie_secure=False)
-RateLimiter(app)
-Compress(app)
-app.secret_key = secrets.token_urlsafe(16) # cookie expires when reboot
-app.register_blueprint(server.app)
+# HoshinoBot 插件模式下 Web 前端（登录 / 验证码 / 配置日常）由插件自带 Quart 独立端口托管
+server = HttpServer(host=SERVER_HOST, port=SERVER_PORT, qq_mod=True)
 
 prefix = '#'
 
@@ -118,6 +113,8 @@ async def init():
     await db_start()
     from .autopcr.module.crons import queue_crons
     queue_crons()
+    asyncio.create_task(server.run())
+    logger.info(f"自动清日常 Web 服务已启动：{SERVER_HOST}:{SERVER_PORT}/daily/login")
 
 class BotEvent:
     def __init__(self): ...
@@ -156,10 +153,8 @@ class HoshinoEvent(BotEvent):
                 self._image.append(m.data['url'])
 
     async def get_group_member_list(self) -> List[Tuple[str, str]]: # (qq, nick_name)
-        members = await self.bot.get_group_member_list(group_id=self.ev.group_id)
-        ret = [(str(m['user_id']), m['card'] if m['card'] else m['nickname']) for m in members]
-        ret = sorted(ret, key=lambda x: x[1])
-        return ret
+        # 魔改 HoshinoBot（nb2 + 官方 QQ 适配器）没有群成员列表 API
+        raise RuntimeError("当前 HoshinoBot 平台不支持获取群成员列表")
 
     async def target_qq(self):
         if len(self.at_sb) > 1:
@@ -226,24 +221,25 @@ async def check_validate(botev: BotEvent, qq: str, cnt: int = 1):
             await asyncio.sleep(1)
 
 async def is_valid_qq(qq: str):
+    """判断账号标识是否有效：'g<群号>' 查群是否启用；数字查是否为本 Bot 已知用户（vuin，非群）。"""
     qq = str(qq)
     enable_groups = await sv.get_enable_groups()
-    bot = nonebot.get_bot()
-    
+
     if qq.startswith("g"):
         gid = qq.lstrip('g')
         return gid.isdigit() and int(gid) in enable_groups.keys()
-    else:
-        for group_id, self_ids in enable_groups.items():
-            for self_id in self_ids:
-                try:
-                    members = await bot.get_group_member_list(group_id=group_id, self_id=self_id)
-                    for member in members:
-                        if qq == str(member['user_id']):
-                            return True
-                    break
-                except Exception as e:
-                    continue
+
+    if not qq.isdigit():
+        return False
+    try:
+        from hoshino.compat.identity import get_identity_resolver
+        resolver = get_identity_resolver()
+        store = getattr(resolver, 'store', resolver)
+        vuin = int(qq)
+        if store.is_group(vuin):
+            return False
+        return store.vuin_to_openid(vuin) is not None
+    except Exception:
         return False
 
 def check_final_args_be_empty(func):
@@ -525,7 +521,10 @@ async def query_group_clan_battle_forbidden(botev: BotEvent):
 
     content = []
     header = ["昵称", "QQ", "账号", "会战调用"]
-    members = await botev.get_group_member_list()
+    try:
+        members = await botev.get_group_member_list()
+    except RuntimeError as e:
+        await botev.finish(str(e))
     for qq, name in members:
         if qq in usermgr.qids():
             async with usermgr.load(qq, readonly=True) as accmgr:
