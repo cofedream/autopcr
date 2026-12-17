@@ -1,94 +1,112 @@
-# autopcr
+# autopcr（HoshinoBot 插件）
 
 [![License](https://img.shields.io/github/license/cc004/autopcr)](LICENSE)
 
-自动清日常
-bug反馈/意见/交流群: 885228564
+公主连结自动清日常。本仓库**仅作为魔改版 HoshinoBot（nonebot2 + 官方 QQ 适配器）的插件运行**，
+不再提供独立 HTTP 服务器 / Docker 部署模式。
 
-请先运行一次`python3 _download_web.py`下载前端资源。
+- 原项目：<https://github.com/cc004/autopcr>
+- bug 反馈 / 意见 / 交流群：885228564
 
-如果网络不好，可自行[下载压缩包](https://github.com/Lanly109/AutoPCR_Web/releases/latest)，然后`python3 _download_web.py /path/to/zip`安装。
+## 目录结构
 
-可再运行`python3 _download_data.py`下载数据库和图片资源。
-
-## HTTP 服务器模式
-
-```bash
-python3 _httpserver_test.py
+```
+autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr 加载）
+├── __init__.py
+├── server.py           # 自动清日常插件入口（Service + QQ 指令 + Web 服务启动）
+├── jjc_server.py       # JJC 模拟插件入口
+├── requirements.txt    # 插件依赖（装进 HoshinoBot 的 venv）
+├── _download_web.py    # 下载 Web 前端资源
+├── _download_data.py   # 下载游戏数据库 / 图片资源
+├── cache/ data/ result/# 运行时数据（随仓库根目录）
+└── autopcr/            # 插件实现包
 ```
 
-访问`/daily/login`
+## 安装
 
-## Hoshino插件模式
+1. 把本仓库放到任意位置，软链接进 HoshinoBot 的模块目录（与 `kanna_connection_redive_2`、
+   `pcr-account`、`pcr-query` 相同方式）：
 
-使用前请更新Hoshino到最新版，并**更新Hoshino的配置文件`__bot__.py`**
+   ```bash
+   ln -s /path/to/autopcr /path/to/HoshinoBot/hoshino/modules/autopcr
+   ```
 
-## 渠道服支持
+   并在 HoshinoBot 的 `.gitignore` 里忽略 `hoshino/modules/autopcr`（外部插件独立版本管理）。
 
-渠道服需要自抓`uid`和`access_key`，作为用户名和密码。
+2. 在 **HoshinoBot 的虚拟环境**里安装依赖：
 
-## Docker 部署
+   ```bash
+   /path/to/HoshinoBot/.venv/bin/pip install -r /path/to/autopcr/requirements.txt
+   ```
 
-```bash
-# 1. 复制环境变量模板并按需修改
-cp .env.example .env
+3. 下载/安装前端与数据资源（用 HoshinoBot 的 venv python 执行）：
 
-# 2. 一键启动
-docker compose up -d
+   ```bash
+   cd /path/to/autopcr
+   PY=/path/to/HoshinoBot/.venv/bin/python
 
-# 查看日志
-docker compose logs -f
+   # 前端默认从 cofedream/AutoPCR_Web 的最新 release 下载
+   $PY _download_web.py
+   # 也可直接装本地构建产物（先在 AutoPCR_Web 里 pnpm install && pnpm build）
+   $PY _download_web.py /path/to/AutoPCR_Web
+   # 或本地 zip（release 的 web.zip，或自己打的 zip）
+   $PY _download_web.py /path/to/web.zip
 
-# 停止服务（数据不会丢失）
-docker compose down
-```
+   # 游戏数据库与角色/装备图标（缓存到 cache/，来源见下）
+   $PY _download_data.py
+   ```
 
-数据持久化通过 Docker named volumes 实现，以下目录会被持久化保存：
+   `_download_web.py` 可用 `AUTOPCR_WEB_REPO=owner/repo`（或 `GITHUB_TOKEN`）换 release 仓库。
+   前端构建版本必须满足后端要求：`autopcr/http_server/httpserver.py` 的
+   `APP_VERSION_MAJOR/MINOR`（当前 `1.9`）需与 `AutoPCR_Web/package.json` 的
+   `major.minor` 一致，否则网页会提示“后端期望前端版本为1.9，请更新”。
 
-| 卷名 | 容器路径 | 说明 |
-|------|---------|------|
-| `autopcr_cache` | `/app/cache` | 用户账号配置、游戏数据库、session |
-| `autopcr_result` | `/app/result` | 任务执行结果 |
-| `autopcr_log` | `/app/log` | 应用日志 |
+4. 在 `hoshino/config/__bot__.py` 的 `MODULES_ON` 里加入插件：
 
-## 配置
+   ```python
+   MODULES_ON = {
+       ...
+       'autopcr',
+   }
+   ```
 
-所有配置均可通过环境变量控制，Docker 部署时在 `.env` 文件中设置即可，参见 `.env.example`。
+5. 配置环境变量（写到 HoshinoBot 根目录的 `.env`，或直接 export），变量说明见
+   [`.env.example`](.env.example)：
 
-| 环境变量 | 描述 | 默认值 |
-|---------|------|--------|
-| AUTOPCR_SERVER_HOST | 服务器绑定地址 | 0.0.0.0 |
-| AUTOPCR_SERVER_PORT | 服务器启动端口 | 13200 |
-| AUTOPCR_SERVER_DEBUG_LOG | 是否输出 Debug 日志 | False |
-| AUTOPCR_SERVER_ALLOW_REGISTER | 是否允许注册 | True |
-| AUTOPCR_SERVER_SUPERUSER | 设置无条件拥有管理员的用户 | （可选，设置为登录使用的 QQ） |
-| AUTOPCR_PUBLIC_ADDRESS | QQ bot 发送的公网访问地址 | （可选，留空自动检测） |
-| AUTOPCR_USE_HTTPS | 公网访问链接是否使用 HTTPS | False |
+   | 环境变量 | 描述 | 默认值 |
+   |---|---|---|
+   | `AUTOPCR_SERVER_HOST` | Web 服务监听地址 | `0.0.0.0` |
+   | `AUTOPCR_SERVER_PORT` | Web 服务监听端口 | `13200` |
+   | `AUTOPCR_SERVER_DEBUG_LOG` | 是否输出 Debug 日志 | `false` |
+   | `AUTOPCR_SERVER_ALLOW_REGISTER` | 是否允许网页注册 | `true` |
+   | `AUTOPCR_SERVER_SUPERUSER` | 无条件管理员用户（vuin） | 空 |
+   | `AUTOPCR_PUBLIC_ADDRESS` | QQ 消息里发送的公网访问地址 | 自动探测本机 IP |
+   | `AUTOPCR_USE_HTTPS` | 公网访问链接是否使用 HTTPS | `false` |
+   | `AUTOPCR_JJC_SIMULATOR_URL` | 远程 MZQ JJC 模拟器地址 | `http://localhost:8080` |
 
-以下为 Docker 部署专属变量（仅在 `docker-compose.yml` 中使用）：
+6. 启动 HoshinoBot。插件会注册两个默认关闭的 Service：`自动清日常`、`jjc模拟`，按需在群里启用。
 
-| 环境变量 | 描述 | 默认值 |
-|---------|------|--------|
-| HOST_PORT | 宿主机映射端口 | 13200 |
-| TZ | 容器时区 | Asia/Shanghai |
-| RESTART_POLICY | 容器重启策略 | unless-stopped |
+## Web 服务与身份说明
+
+- 插件启动时会用自带的 Quart 应用在 `AUTOPCR_SERVER_HOST:AUTOPCR_SERVER_PORT` 上**独立起 Web 服务**，
+  提供登录、注册、验证码回调与日常配置页面（`/daily/login`）；不再挂载到 Bot 进程的 ASGI app 上。
+- 登录 / 注册 / 绑定指令里的“QQ”在魔改 HoshinoBot 下指 **vuin**（Bot 侧稳定虚拟 QQ 号，
+  发 `/me` 可查看），不是真实 QQ 号。账号数据仍以该标识为 owner。
+- 验证码链接（`check_validate`）依赖 `AUTOPCR_PUBLIC_ADDRESS` 能被手机访问，请确保端口或反向代理可达。
+
+## 已移除的能力
+
+- 独立 HTTP 服务器启动入口（原 `_httpserver_test.py` / `autopcr/http_server/httpserver_test.py`）。
+- Docker（`Dockerfile`、`docker-compose.yml`）、pixi / uv 工程文件与上游镜像 CI。
+- 依赖官方平台不提供的能力：
+  - `#查群禁用`（需要群成员列表 API）会直接提示“当前 HoshinoBot 平台不支持获取群成员列表”。
+  - `qq_mod` 注册校验改为查身份库：数字标识必须是已知的非群用户 vuin；`g<群号>` 仍校验服务是否在该群启用。
+  - 群文件上传导出（`get_group_root_files` / `upload_group_file`）依赖 `HoshinoBot` 兼容层的降级提示，
+    在官方平台不可用。
 
 ## Credits
+
 - aiorequests 来自 [HoshinoBot](https://github.com/Ice-Cirno/HoshinoBot)
 - 图片绘制改自 [convert2img](https://github.com/SonderXiaoming/convert2img)
-- 前端html来自 [AutoPCR_Web](https://github.com/Lanly109/AutoPCR_Web)
-- 角色OCR来自 [arena](https://github.com/watermellye/arena)
-- ~~前端html来自 [autopcr_web](https://github.com/cca2878/autopcr_web)~~
-- ~~前端html来自 [AutoPCR_Archived](https://github.com/watermellye/AutoPCR_Archived)~~
-- ~~模型生成来自 [PcrotoGen](https://github.com/cc004/PcrotoGen)~~
-
-## Github Action（打包镜像仅适用于HTTP服务器模式）
-打包镜像默认推送到[ghcr](https://ghcr.io),如需推送到[dockerhub](https://hub.docker.com)需要执行以下步骤
-- 添加变量`DOKCKERHUB_IMAGE_NAME`用于推送到dockerhub镜像名称,例如autopcr/autopcr
-- 添加机密`DOCKERHUB_USERNAME`和`DOCKERHUB_TOKEN`用于推送到dockerhub的身份验证
-
-## 使用 pixi
-
-创建环境：`pixi install`
-下载前端资源：`pixi run download_web`
-启动服务器：`pixi run server`
+- 前端 html 来自 [AutoPCR_Web](https://github.com/Lanly109/AutoPCR_Web)
+- 角色 OCR 来自 [arena](https://github.com/watermellye/arena)
