@@ -1,20 +1,19 @@
+"""兼容入口：数据下载已迁移到共享的 ``pcr-data``。
+
+等价于 ``python -m pcr_data download``；数据目录由 ``PCR_DATA_DIR`` 决定
+（默认 ``~/.pcr_data``），首次运行会把旧 ``cache/`` 里的数据迁移合并进来。
+"""
+
 import asyncio
 
-from autopcr.core.apiclient import apiclient
-from autopcr.db.imagemgr import instance as imagemgr
-from autopcr.db.database import db
-from autopcr.db.dbstart import db_start
-from autopcr.util.unit_recognizer import instance as unit_recognizer
+from autopcr.db import pcr_data_bridge
+
 
 async def main():
-    await db_start()
-    for unit in db.unlock_unit_condition:
-        for star in [1, 3, 6]:
-            await imagemgr.unit_icon(unit // 100, star)
-    await unit_recognizer.update_dic()
-    for ex_equip in db.ex_equipment_data:
-        await imagemgr.ex_equip_icon(ex_equip)
+    service = await pcr_data_bridge.get_service()
+    summary = await service.download_all()
+    print(summary.text())
+
 
 if __name__ == "__main__":
-    loop = asyncio.get_event_loop()
-    loop.run_until_complete(main())
+    asyncio.run(main())

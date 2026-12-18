@@ -45,6 +45,14 @@ class dbmgr:
         self.ver = ver
         self.unhash()
 
+    def open_database(self, path, ver: int):
+        """直接打开 pcr-data 已准备好的数据库（下载与表名还原由 pcr-data 负责）。"""
+        self._dbpath = str(path)
+        if self._engine is not None:
+            self._engine.dispose()
+        self._engine = create_engine(f'sqlite:///{self._dbpath}')
+        self.ver = int(ver)
+
     def session(self) -> Session:
         return Session(self._engine)
 

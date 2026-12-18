@@ -8,7 +8,6 @@ import typing
 from ..model.common import *
 from ..model.custom import EffectiveUnitData, ItemType
 import json, base64, gzip
-from ..db.assetmgr import instance as assetmgr
 from ..db.dbmgr import instance as dbmgr
 from ..db.database import db
 from ..db.models import ItemDatum, TrainingQuestDatum
@@ -87,11 +86,20 @@ class datamgr(BaseModel, Component[apiclient]):
     @staticmethod
     async def try_update_database(ver: int):
         async with _data_lck:
-            if not assetmgr.ver or assetmgr.ver < ver:
-                assetmgr.set_version(ver)
-            if not dbmgr.ver or dbmgr.ver < assetmgr.ver: 
-                await dbmgr.update_db(assetmgr)
-                db.update(dbmgr)
+            ver = int(ver)
+            if dbmgr.ver is not None and dbmgr.ver >= ver:
+                return
+            from ..db import pcr_data_bridge
+            from ..db.imagemgr import instance as imagemgr
+
+            service = await pcr_data_bridge.get_service()
+            db_path = await service.ensure_database(
+                version=ver, load_manifest=False
+            )
+            version = int(service.database.ver or ver)
+            dbmgr.open_database(db_path, version)
+            db.update(dbmgr)
+            imagemgr.ver = version
 
     def update_stamina_recover(self):
         max_stamina = db.team_info[self.team_level].max_stamina

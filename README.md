@@ -17,7 +17,7 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
 ├── jjc_server.py       # JJC 模拟插件入口
 ├── requirements.txt    # 插件依赖（装进 HoshinoBot 的 venv）
 ├── _download_web.py    # 下载 Web 前端资源
-├── _download_data.py   # 下载游戏数据库 / 图片资源
+├── _download_data.py   # 数据下载兼容入口（实际由 pcr-data 完成）
 ├── cache/ data/ result/# 运行时数据（随仓库根目录）
 └── autopcr/            # 插件实现包
 ```
@@ -25,7 +25,7 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
 ## 安装
 
 1. 把本仓库放到任意位置，软链接进 HoshinoBot 的模块目录（与 `kanna_connection_redive_2`、
-   `pcr-account`、`pcr-query` 相同方式）：
+   `pcr-account`、`pcr-data`、`pcr-query` 相同方式）：
 
    ```bash
    ln -s /path/to/autopcr /path/to/HoshinoBot/hoshino/modules/autopcr
@@ -53,7 +53,9 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
    # 或本地 zip（release 的 web.zip，或自己打的 zip）
    $PY _download_web.py /path/to/web.zip
 
-   # 游戏数据库与角色/装备图标（缓存到 cache/，来源见下）
+   # 游戏数据库、角色/装备图标与识别模板（由共享的 pcr-data 下载到其数据目录）
+   $PY -m pcr_data download
+   # 兼容旧入口，等价于上面的命令
    $PY _download_data.py
    ```
 
@@ -121,6 +123,22 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
 插件注入的私聊通知）。多个插件要真正共用同一个账号库，建议在 HoshinoBot 的 `.env` 里统一设置
 `PCR_ACCOUNT_DATA_DIR` 指向同一目录（例如 pcr-account 插件的 `data/`）；未设置时跟随
 pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
+
+## 游戏数据（共享 pcr-data）
+
+游戏数据库、资源清单、角色/装备图标与角色识别模板统一交给
+[pcr-data](https://github.com/cofedream/pcr-data) 管理，autopcr 仍保留自己的 SQLAlchemy 模型、
+识别算法和 `cache/` 下的业务数据（token、账号配置、JJC 记录等）：
+
+- 数据目录由 pcr-data 决定（环境变量 `PCR_DATA_DIR`，默认 `~/.pcr_data`），与 pcr-data 插件壳
+  及其它插件共用同一份缓存；运行时会自动把旧版 autopcr `cache/` 里的数据库 / 清单 / 图片 /
+  识别模板迁移合并进去（目标已有文件不覆盖，可重复执行），也可以手动执行
+  `python -m pcr_data migrate /path/to/autopcr/cache`；
+- 下载/更新资源使用 `python -m pcr_data download`（或兼容入口 `python _download_data.py`），
+  按需单独更新数据库、图标、识别模板等可用 `python -m pcr_data --help` 查看子命令；
+- 首次启动如果数据目录为空且没有可迁移的旧缓存，会自动从官方资源下载当前版本的数据库；
+- 多个插件要共用缓存时，建议在 HoshinoBot 的 `.env` 里统一设置 `PCR_DATA_DIR`；未设置时
+  默认落在 `~/.pcr_data`。详细说明见 pcr-data 的 README。
 
 ## 已移除的能力
 

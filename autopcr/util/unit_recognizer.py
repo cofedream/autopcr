@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from dataclasses_json import dataclass_json
 
-from ..constants import CACHE_DIR
+from ..db import pcr_data_bridge
 from ..db.imagemgr import instance as imagemgr
 
 @dataclass_json
@@ -23,6 +23,19 @@ class UnitCell:
     template: np.ndarray
     arr_hash: np.ndarray
     md5: str
+
+
+class _TemplateUnpickler(pickle.Unpickler):
+    """兼容读取 pcr-data 写出的 ``pcr_data.recognizer.UnitCell``。"""
+
+    def find_class(self, module: str, name: str):
+        if name == "UnitCell" and (
+            module == "pcr_data.recognizer"
+            or module.endswith(".unit_recognizer")
+            or module.endswith(".recognizer")
+        ):
+            return UnitCell
+        return super().find_class(module, name)
 
 class UnitRecognizer:
     _instance = None
@@ -34,7 +47,6 @@ class UnitRecognizer:
     _CV_HIST_TOP_N = 30
 
     def __init__(self):
-        self.data_path = Path(CACHE_DIR) / 'unit_recognizer.pkl'
         self._templates: Dict[int, UnitCell] = {}
         self._uid_arr: np.ndarray = np.empty((0,), dtype=np.int32)
         self._hash_arr: np.ndarray = np.empty((0, 0), dtype=np.uint8)
@@ -46,6 +58,10 @@ class UnitRecognizer:
         self.init = False
         self.ver = None
         self._lock = asyncio.Lock()
+
+    @property
+    def data_path(self) -> Path:
+        return pcr_data_bridge.recognizer_path()
 
     @classmethod
     def get_instance(cls):
@@ -401,10 +417,13 @@ class UnitRecognizer:
                 return
 
             self._templates = {}
-            if self.data_path.exists():
+            data_path = self.data_path
+            if data_path.exists():
                 try:
-                    with open(self.data_path, 'rb') as f:
-                        self._templates = pickle.load(f)
+                    with open(data_path, 'rb') as f:
+                        data = _TemplateUnpickler(f).load()
+                    if isinstance(data, dict):
+                        self._templates = data
                 except Exception:
                     self._templates = {}
 
@@ -424,7 +443,7 @@ class UnitRecognizer:
                             updated = True
 
             if updated:
-                with open(self.data_path, 'wb') as f:
+                with open(data_path, 'wb') as f:
                     pickle.dump(self._templates, f)
 
             self._rebuild_feature_cache()

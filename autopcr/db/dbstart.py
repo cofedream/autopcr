@@ -1,44 +1,24 @@
-import glob, os
+from . import pcr_data_bridge
+from .database import db
+from .dbmgr import instance as dbmgr
+from .imagemgr import instance as imagemgr
 
-from ..sdk.sdkclients import bsdkclient
-from ..core.sdkclient import account, platform
-from ..core.apiclient import apiclient
-from ..model.sdkrequests import SourceIniGetMaintenanceStatusRequest
-from ..constants import CACHE_DIR
-from ..core.datamgr import datamgr
-from ..util import aiorequests
-import brotli
 
 async def db_start():
-    os.makedirs(os.path.join(CACHE_DIR, 'db'), exist_ok=True)
-    dbs = glob.glob(os.path.join(CACHE_DIR, "db", "*.db"))
-    if dbs:
-        db = max(dbs)
-        version = int(os.path.basename(db).split('.')[0])
-    else:
-        version = int(
-                (await apiclient(bsdkclient(account("autopcr", "autopcr", platform.Android)))
-                .request(SourceIniGetMaintenanceStatusRequest()))
-                .manifest_ver
-        )
-    await datamgr.try_update_database(version)
+    """确保数据库可用并挂到 autopcr 的 ORM 上。
+
+    数据库的版本选择、下载与表名还原统一由 pcr-data 负责；这里只把
+    pcr-data 准备好的数据库路径交给 autopcr 自己的 ``dbmgr`` 使用。
+    """
+    service = await pcr_data_bridge.get_service()
+    db_path = await service.ensure_database(load_manifest=False)
+    version = int(service.database.ver)
+    dbmgr.open_database(db_path, version)
+    db.update(dbmgr)
+    imagemgr.ver = version
 
 async def do_update_database() -> int:
-    info = f'https://redive.estertion.win/last_version_cn.json'
-
-    rsp = await aiorequests.get(info, stream=True, timeout=20)
-    version = (await rsp.json())['TruthVersion']
-
-    url = f'https://redive.estertion.win/db/redive_cn.db.br'
-
-    save_path = os.path.join(CACHE_DIR, "db", f"{version}.db")
-    try:
-        rsp = await aiorequests.get(url, headers={'Accept-Encoding': 'br'}, stream=True, timeout=20)
-        if 200 == rsp.status_code:
-            with open(save_path, "wb") as f:
-                f.write(brotli.decompress((await rsp.content)))
-        else:
-            raise ValueError("下载失败")
-    except Exception as e:
-        raise e
-    return int(version)
+    """检查线上最新版本并更新数据库（由 pcr-data 完成下载与表名还原）。"""
+    service = await pcr_data_bridge.get_service()
+    await service.ensure_database(force_update=True, load_manifest=False)
+    return int(service.database.ver)
