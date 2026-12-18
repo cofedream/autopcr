@@ -30,4 +30,5 @@ numpy>=1.26.4
 onnxruntime>=1.19,<2
 
 # 共享账号库与登录凭据；本地开发时可在 HoshinoBot venv 里用 pip install -e /path/to/pcr-account 覆盖
-pcr-account @ git+https://github.com/cofedream/pcr-account.git@main
+# 固定在发布 tag 上；升级时改成新 tag 并重新 pip install。
+pcr-account @ git+https://github.com/cofedream/pcr-account.git@v0.2.0
