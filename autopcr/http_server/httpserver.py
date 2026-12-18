@@ -13,7 +13,7 @@ from quart_compress import Compress
 from quart_rate_limiter import RateLimiter, rate_limit, RateLimitExceeded
 
 from .validator import validate_dict, ValidateInfo, validate_ok_dict, enable_manual_validator
-from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER, CHANNEL_OPTION, BSDK, URL_PREFIX
+from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER, CHANNEL_OPTION, BSDK, URL_PREFIX, DEBUG_LOG
 from ..module.accountmgr import Account, AccountManager, instance as usermgr, AccountException, UserData, \
     PermissionLimitedException, UserDisabledException, UserException
 from ..util.draw import instance as drawer
@@ -88,9 +88,11 @@ class HttpServer:
         self.register_cooldowns[key] = now + timedelta(minutes=1).total_seconds()
 
     def log_request_info(self, response):
-        logger.info(
-            f"{request.method} {request.url} - {response.status_code} - {request.remote_addr}"
-        )
+        # 接口访问日志开销大且刷屏，仅在 debug 日志开关打开时记录
+        if DEBUG_LOG:
+            logger.info(
+                f"{request.method} {request.url} - {response.status_code} - {request.remote_addr}"
+            )
         return response
 
     @staticmethod
@@ -639,9 +641,24 @@ data: {ret}\n\n'''
         """
         self._shutdown_event = asyncio.Event()
         try:
-            await self.quart.run_task(
-                host=self.host,
-                port=self.port,
+            # Quart.run_task 硬编码 accesslog="-"（每个请求打一行 INFO 到 stdout），
+            # 会和 HoshinoBot 的控制台日志混在一起刷屏。这里绕过 run_task 直接用
+            # Hypercorn serve：默认关闭访问日志，仅在 AUTOPCR_SERVER_DEBUG_LOG=true 时输出。
+            from hypercorn.asyncio import serve
+            from hypercorn.config import Config
+
+            config = Config()
+            config.bind = [f"{self.host}:{self.port}"]
+            config.loglevel = "INFO"
+            config.errorlog = "-"  # 错误日志仍输出到 stderr
+            if DEBUG_LOG:
+                config.accesslog = "-"
+                config.access_log_format = "%(h)s %(r)s %(s)s %(b)s %(D)s"
+            else:
+                config.accesslog = None  # None 即不创建 hypercorn.access logger
+            await serve(
+                self.quart,
+                config,
                 shutdown_trigger=self._shutdown_event.wait,
             )
         finally:

@@ -79,7 +79,7 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
    | `AUTOPCR_SERVER_HOST` | Web 服务监听地址 | `0.0.0.0` |
    | `AUTOPCR_SERVER_PORT` | Web 服务监听端口 | `13200` |
    | `AUTOPCR_URL_PREFIX` | Web 服务挂载前缀（`/` 表示根路径） | `/autopcr` |
-   | `AUTOPCR_SERVER_DEBUG_LOG` | 是否输出 Debug 日志 | `false` |
+   | `AUTOPCR_SERVER_DEBUG_LOG` | 是否输出 Debug 日志（同时控制 Web 接口访问日志） | `false` |
    | `AUTOPCR_SERVER_ALLOW_REGISTER` | 是否允许网页注册 | `true` |
    | `AUTOPCR_SERVER_SUPERUSER` | 无条件管理员用户（vuin） | 空 |
    | `AUTOPCR_PUBLIC_ADDRESS` | QQ 消息里发送的公网访问地址 | 自动探测本机 IP |
