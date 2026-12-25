@@ -3,6 +3,7 @@ from .apiclient import apiclient, ApiException
 from .sdkclient import sdkclient
 from .datamgr import datamgr
 from .sessionmgr import sessionmgr
+from .sharedsession import is_session_expired_error
 from ..model.error import PanicError
 from .misc import errorhandler, mutexhandler
 from .base import Component, Request, TResponse, RequestHandler
@@ -48,6 +49,9 @@ class PreSessionHandler(Component[apiclient]):
     async def request(self, request: Request[TResponse], next: RequestHandler) -> TResponse:
         assert isinstance(self._container, PoolClientWrapper)
         if self._container.session.is_session_expired:
+            if not self._container.session.can_relogin_after_session_loss():
+                # 顶号失效后不能先退出登录再自动重登。
+                raise PanicError("当前账号已在其他设备登录，请稍后重试")
             await self._container.logout()
         return await next.request(request)
 
@@ -60,12 +64,19 @@ class SessionErrorHandler(Component[apiclient]):
         try:
             return await next.request(request)
         except ApiException as e:
-            if (e.result_code == 6002 or e.result_code == 4) and self.retry < SESSION_ERROR_MAX_RETRY:
+            session = getattr(self._container, 'session', None)
+            can_relogin = True
+            if session is not None and is_session_expired_error(e):
+                checker = getattr(session, 'can_relogin_after_session_error', None)
+                if callable(checker):
+                    can_relogin = bool(checker(e))
+            if can_relogin and (e.result_code == 6002 or e.result_code == 4) and self.retry < SESSION_ERROR_MAX_RETRY:
                 self.retry += 1
                 await self._container.logout()
                 return await self.request(request, next)
             if "回到标题界面" in str(e):
-                await self._container.logout()
+                if can_relogin:
+                    await self._container.logout()
             raise
         finally:
             self.retry = 0
@@ -121,6 +132,8 @@ class PoolClientWrapper(pcrclient):
         await self.pool.sema_require(self)
         self._sema_acquired = True
         try:
+            # 一次任务（定时任务/手动动作）开始：重置共享会话的启动检查状态。
+            self.session.begin_task()
             try:
                 if os.path.exists(self.cache):
                     with open(self.cache, 'rb') as f:
@@ -150,6 +163,8 @@ class PoolClientWrapper(pcrclient):
             self._sema_acquired = False
 
     def deactivate(self):
+        # 一次任务结束：后续请求恢复普通（非任务）自动请求的会话规则。
+        self.session.end_task()
         self._release_sema_if_needed()
         try:
             if self.data.ready:
