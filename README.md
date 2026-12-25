@@ -16,6 +16,8 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
 ├── server.py           # 自动清日常插件入口（Service + QQ 指令 + Web 服务启动）
 ├── jjc_server.py       # JJC 模拟插件入口
 ├── requirements.txt    # 插件依赖（装进 HoshinoBot 的 venv）
+├── pytest.ini          # 测试配置
+├── tests/              # 不联网的单元测试（假 SDK / 假共享会话 / 假传输）
 ├── _download_web.py    # 下载 Web 前端资源
 ├── _download_data.py   # 数据下载兼容入口（实际由 pcr-data 完成）
 ├── cache/ data/ result/# 运行时数据（随仓库根目录）
@@ -124,6 +126,18 @@ autopcr/                # 插件仓库根目录（作为 hoshino/modules/autopcr
 `PCR_ACCOUNT_DATA_DIR` 指向同一目录（例如 pcr-account 插件的 `data/`）；未设置时跟随
 pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
 
+### 共享登录会话与版本要求
+
+已关联 pcr-account 的 B 服/渠道服账号会接入 pcr-account 的**共享登录会话**：共享会话有效时
+跳过 B 站/SDK 完整登录，只执行填充本地数据所需的初始化请求；请求与登录在共享锁内串行，
+避免和 kanna 等插件互相顶号。顶号保护与定时/手动动作的重登规则见上；未关联的旧本地账号
+保持原行为。
+
+`requirements.txt` 目前仍固定在 `pcr-account v0.2.0`（本次改动不更新依赖 pin）。0.2.0 没有
+共享登录会话接口，autopcr 会自动回退到原来的登录流程（不崩溃，但不会共享会话，也没有
+顶号保护）；完整功能需要安装包含 `SharedSessions` / `shared_session` 接口的新版 pcr-account
+（集成分支或后续发布版本）。
+
 ## 游戏数据（共享 pcr-data）
 
 游戏数据库、资源清单、角色/装备图标与角色识别模板统一交给
@@ -149,6 +163,19 @@ pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
   - `qq_mod` 注册校验改为查身份库：数字标识必须是已知的非群用户 vuin；`g<群号>` 仍校验服务是否在该群启用。
   - 群文件上传导出（`get_group_root_files` / `upload_group_file`）依赖 `HoshinoBot` 兼容层的降级提示，
     在官方平台不可用。
+
+## 测试
+
+测试不联网、不访问真实账号库或游戏服，使用假 SDK、假共享会话与假请求传输：
+
+```bash
+cd /path/to/autopcr
+# 需要 pcr-account 集成分支（或后续带共享会话接口的版本）的 lib
+PYTHONPATH=.:/path/to/pcr-account/lib \
+  /path/to/HoshinoBot/.venv/bin/python -m pytest -q
+```
+
+`pcr-account` 是 0.2.0 时共享会话集成测试会自动跳过，其余旧路径测试仍可运行。
 
 ## Credits
 

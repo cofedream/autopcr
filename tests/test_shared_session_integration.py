@@ -29,14 +29,14 @@ from tests._fakes import (
     FakeNext,
     FakeSdk,
     GameRequest,
+    make_binding as make_fake_binding,
     make_sessionmgr,
 )
 
 
 def make_binding(shared, *, viewer_id=None, pending_identifier="uid-shared"):
-    return SharedSessionBinding(
+    return make_fake_binding(
         shared,
-        platform=0,
         viewer_id=viewer_id,
         pending_identifier=pending_identifier,
         expires_at_from_daily_reset=pcr_expires_at_from_daily_reset,

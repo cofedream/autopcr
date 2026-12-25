@@ -15,7 +15,6 @@ from autopcr.core.clientpool import (
     PreSessionHandler,
     SessionErrorHandler,
 )
-from autopcr.core.sharedsession import SharedSessionBinding
 from autopcr.model.error import PanicError
 
 from tests._fakes import (
@@ -26,17 +25,10 @@ from tests._fakes import (
     FakeSdk,
     FakeSharedSessions,
     GameRequest,
+    RecordingChain,
+    make_binding,
     make_sessionmgr,
 )
-
-
-def make_binding(shared, *, viewer_id=12345, pending_identifier="acct"):
-    return SharedSessionBinding(
-        shared,
-        platform=0,
-        viewer_id=viewer_id,
-        pending_identifier=pending_identifier,
-    )
 
 
 def make_policy_session(*, invalidated=False, expired=False, logged=True):
@@ -67,19 +59,6 @@ class FakePoolClient(PoolClientWrapper):
     async def logout(self):
         self.logout_calls += 1
         await self.session.clear_session()
-
-
-class RecordingChain:
-    def __init__(self, *responses):
-        self.responses = list(responses)
-        self.requests = []
-
-    async def request(self, request):
-        self.requests.append(request)
-        result = self.responses.pop(0)
-        if isinstance(result, BaseException):
-            raise result
-        return result
 
 
 class PreSessionHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
@@ -166,6 +145,34 @@ class PreSessionHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.logout_calls, 0)
         self.assertEqual(chain.requests, [])
         self.assertEqual(sdk.login_calls, 0)
+
+    async def test_task_mid_shared_valid_local_expired_does_not_stop(self):
+        mgr, sdk, container, shared = make_policy_session()
+        container.set_cron_run()
+        mgr.begin_task()
+        started = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), started)
+        self.assertTrue(mgr._logged)
+
+        # 本地 session_expire_time 旧了，但共享会话已被别的客户端刷新为有效。
+        mgr.session_expire_time = 1
+        client = FakePoolClient(mgr)
+        handler = PreSessionHandler(pool=None)
+        handler.register_to(client)
+        chain = RecordingChain(SimpleNamespace())
+
+        await handler.request(GameRequest(), chain)
+
+        # 不能因为本地过期时间错误地停止任务；本地过期时间随采用共享会话同步。
+        self.assertEqual(client.logout_calls, 0)
+        self.assertEqual(len(chain.requests), 1)
+        self.assertEqual(sdk.login_calls, 0)
+
+        nxt = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), nxt)
+        self.assertEqual(mgr.session_expire_time, FUTURE_RESET)
+        self.assertTrue(mgr._logged)
+        self.assertEqual(shared.snapshot_key(shared.key(12345, 0)).headers["SID"], "sid-shared")
 
 
 class SessionErrorHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
@@ -290,9 +297,14 @@ class TaskBoundaryTests(unittest.IsolatedAsyncioTestCase):
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
-        mgr._task_active = False
-        mgr._task_ready = True
-        mgr._startup_relogin_allowed = False
+        container.set_cron_run()
+        # 先完成一次任务，使 sessionmgr 处于「任务执行中」。
+        mgr.begin_task()
+        await mgr.request(GameRequest(), FakeNext(container, viewer_id=12345))
+        self.assertEqual(sdk.login_calls, 0)
+        mgr.end_task()
+        async with shared.request(shared.key(12345, 0)) as lease:
+            lease.invalidate()
 
         client = _ActivateClient.__new__(_ActivateClient)
         client.session = mgr
@@ -300,13 +312,20 @@ class TaskBoundaryTests(unittest.IsolatedAsyncioTestCase):
         client._sema_acquired = False
         await client.activate()
 
-        # 每次 activate 都视为新任务：重新做一次启动检查与一次启动重登许可。
-        self.assertTrue(mgr._task_active)
-        self.assertFalse(mgr._task_ready)
+        # 每次 activate 都视为新任务：重新开启启动窗口，允许顶号失效后强制重登。
+        nxt = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), nxt)
+        self.assertEqual(sdk.login_calls, 1)
+        self.assertIn("ToolSdkLoginRequest", nxt.names())
+        self.assertTrue(shared.snapshot_key(shared.key(12345, 0)).is_valid())
 
         mgr.end_task()
-        self.assertFalse(mgr._task_active)
-        self.assertFalse(mgr._task_ready)
+        # end_task 后恢复普通自动请求规则：顶号失效快速失败，不再重登。
+        async with shared.request(shared.key(12345, 0)) as lease:
+            lease.invalidate()
+        with self.assertRaises(PanicError):
+            await mgr.request(GameRequest(), FakeNext(container, viewer_id=12345))
+        self.assertEqual(sdk.login_calls, 1)
 
 
 if __name__ == "__main__":

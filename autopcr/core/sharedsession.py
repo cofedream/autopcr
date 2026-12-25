@@ -20,6 +20,13 @@ SESSION_EXPIRED_RESULT_CODES = frozenset({201, 4, 6002})
 SESSION_EXPIRED_STATUS = 3
 #: 服务端要求「回到标题界面」时消息里会带这几个字。
 SESSION_EXPIRED_MESSAGE_HINT = "回到标题界面"
+#: 需要退出登录并重试的会话失效 result_code；与 autopcr 原有 6002/4 重试
+#: 语义一致（201 等其它会话失效信号仍按失败处理）。
+SESSION_RETRY_RESULT_CODES = frozenset({4, 6002})
+#: 顶号失效后非显式自动请求快速失败时的统一错误消息。
+SESSION_TAKEN_OVER_MESSAGE = "当前账号已在其他设备登录，请稍后重试"
+#: 任务执行中途检测到会话丢失时停止任务的统一错误消息。
+TASK_SESSION_LOST_MESSAGE = "当前任务执行中会话已失效，已停止任务"
 
 #: 手动网页动作（例如 ``do_daily`` / ``do_single``）的请求上下文标记。
 #: 只有被显式标记的动作在启动时发现共享会话因顶号失效才允许强制重登；
@@ -65,7 +72,18 @@ def is_session_expired_error(exc: BaseException) -> bool:
     return SESSION_EXPIRED_MESSAGE_HINT in str(exc or "")
 
 
-def _expires_at_from_daily_reset(value: object) -> Optional[int]:
+def is_session_retryable_error(exc: BaseException) -> bool:
+    """会话失效响应是否属于原先会退出登录并重试的 6002 / 4。"""
+    if not is_session_expired_error(exc):
+        return False
+    result_code = getattr(exc, "result_code", None)
+    try:
+        return int(result_code) in SESSION_RETRY_RESULT_CODES
+    except (TypeError, ValueError):
+        return False
+
+
+def expires_at_from_daily_reset(value: object) -> Optional[int]:
     """把 ``LoadIndex.daily_reset_time`` 转成共享会话的 ``expires_at``。
 
     已经过去的时间视为「未知」，避免登录后立刻又被判定为过期重登。
@@ -78,9 +96,8 @@ def _expires_at_from_daily_reset(value: object) -> Optional[int]:
     return expires_at if expires_at > int(time()) else None
 
 
-def expires_at_from_daily_reset(value: object) -> Optional[int]:
-    """``pcr_account.shared_session.expires_at_from_daily_reset`` 的等价实现。"""
-    return _expires_at_from_daily_reset(value)
+# 类构造参数同名会遮蔽模块函数，这里存一份默认实现供回退。
+_DEFAULT_EXPIRES_AT_FROM_DAILY_RESET = expires_at_from_daily_reset
 
 
 def _coerce_viewer_id(value: object) -> Optional[int]:
@@ -125,7 +142,7 @@ class SharedSessionBinding:
             str(login_uid) if login_uid is not None else self.pending_identifier
         )
         self._expires_at_from_daily_reset = (
-            expires_at_from_daily_reset or _expires_at_from_daily_reset
+            expires_at_from_daily_reset or _DEFAULT_EXPIRES_AT_FROM_DAILY_RESET
         )
         self.key = self._initial_key()
 
@@ -174,9 +191,13 @@ __all__ = [
     "SESSION_EXPIRED_MESSAGE_HINT",
     "SESSION_EXPIRED_RESULT_CODES",
     "SESSION_EXPIRED_STATUS",
+    "SESSION_RETRY_RESULT_CODES",
+    "SESSION_TAKEN_OVER_MESSAGE",
+    "TASK_SESSION_LOST_MESSAGE",
     "SharedSessionBinding",
     "explicit_session_action",
     "expires_at_from_daily_reset",
     "is_explicit_session_action",
     "is_session_expired_error",
+    "is_session_retryable_error",
 ]

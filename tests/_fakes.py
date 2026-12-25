@@ -416,3 +416,42 @@ def make_sessionmgr(sdk, container):
     mgr.cacheDir = tempfile.mkdtemp(prefix="autopcr-sessionmgr-cache-")
     mgr.register_to(container)
     return mgr
+
+
+def make_binding(
+    shared,
+    *,
+    viewer_id=12345,
+    pending_identifier="acct",
+    expires_at_from_daily_reset=None,
+):
+    """构造一个指向假共享会话的绑定；测试里统一的绑定构造入口。"""
+    from autopcr.core.sharedsession import SharedSessionBinding
+
+    return SharedSessionBinding(
+        shared,
+        platform=0,
+        viewer_id=viewer_id,
+        pending_identifier=pending_identifier,
+        expires_at_from_daily_reset=expires_at_from_daily_reset,
+    )
+
+
+def login_publishes(shared):
+    """所有登录权作用域发布的记录，用来断言是否发生了重登发布。"""
+    return [publish for publish in shared.publishes if publish["kind"] == "login"]
+
+
+class RecordingChain:
+    """按顺序返回/抛出预设结果，并记录收到的请求。"""
+
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    async def request(self, request):
+        self.requests.append(request)
+        result = self.responses.pop(0)
+        if isinstance(result, BaseException):
+            raise result
+        return result

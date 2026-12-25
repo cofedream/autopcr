@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from autopcr.core.clientpool import PoolClientWrapper, PreRequestHandler
 from autopcr.model.sdkrequests import ToolSdkLoginRequest
 
-from tests._fakes import GameRequest
+from tests._fakes import GameRequest, RecordingChain
 
 
 class FakePool:
@@ -22,14 +22,8 @@ class FakeSession:
         self._logged = logged
         self.login_uid = login_uid
 
-
-class RecordingChain:
-    def __init__(self):
-        self.requests = []
-
-    async def request(self, request):
-        self.requests.append(request)
-        return SimpleNamespace()
+    def reused_login_uid(self):
+        return self.login_uid if self._logged else None
 
 
 def make_client(session, uid=None):
@@ -46,7 +40,7 @@ class PreRequestHandlerSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         client = make_client(FakeSession(logged=True, login_uid="uid-from-binding"))
         handler = PreRequestHandler(pool)
         handler.register_to(client)
-        chain = RecordingChain()
+        chain = RecordingChain(SimpleNamespace())
 
         await handler.request(GameRequest(), chain)
 
@@ -62,7 +56,7 @@ class PreRequestHandlerSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         handler = PreRequestHandler(pool)
         handler.register_to(client)
 
-        await handler.request(GameRequest(), RecordingChain())
+        await handler.request(GameRequest(), RecordingChain(SimpleNamespace()))
 
         self.assertIsNone(client.uid)
         self.assertEqual(pool.calls, [])
@@ -76,7 +70,7 @@ class PreRequestHandlerSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             uid="bili-uid", access_key="key", platform="2", channel_id="1"
         )
 
-        await handler.request(request, RecordingChain())
+        await handler.request(request, RecordingChain(SimpleNamespace()))
 
         self.assertEqual(client.uid, "bili-uid")
         self.assertEqual(pool.calls, [("bili-uid", id(client))])
@@ -89,7 +83,7 @@ class PreRequestHandlerSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         handler = PreRequestHandler(pool)
         handler.register_to(client)
 
-        await handler.request(GameRequest(), RecordingChain())
+        await handler.request(GameRequest(), RecordingChain(SimpleNamespace()))
 
         self.assertEqual(pool.calls, [])
 

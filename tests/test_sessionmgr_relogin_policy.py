@@ -10,7 +10,6 @@ import unittest
 
 from autopcr.core.apiclient import ApiException, NetworkException
 from autopcr.core.sharedsession import (
-    SharedSessionBinding,
     explicit_session_action,
     is_explicit_session_action,
 )
@@ -26,17 +25,10 @@ from tests._fakes import (
     FakeSdk,
     FakeSharedSessions,
     GameRequest,
+    login_publishes,
+    make_binding,
     make_sessionmgr,
 )
-
-
-def make_binding(shared, *, viewer_id=12345, pending_identifier="acct"):
-    return SharedSessionBinding(
-        shared,
-        platform=0,
-        viewer_id=viewer_id,
-        pending_identifier=pending_identifier,
-    )
 
 
 def make_shared_mgr(shared, *, container=None, viewer_id=12345, logged=False):
@@ -46,10 +38,6 @@ def make_shared_mgr(shared, *, container=None, viewer_id=12345, logged=False):
     mgr = make_sessionmgr(sdk, container)
     mgr._logged = logged
     return mgr, sdk, container, binding
-
-
-def login_publishes(shared):
-    return [publish for publish in shared.publishes if publish["kind"] == "login"]
 
 
 class StartupSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
@@ -212,6 +200,71 @@ class StartupSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
         with explicit_session_action():
             self.assertTrue(is_explicit_session_action())
         self.assertFalse(is_explicit_session_action())
+
+    async def test_start_first_real_request_session_error_relogs_for_all_clients(self):
+        """任务的首个真实请求在启动窗口内，6002 对池中已登录客户端与新客户端一致。"""
+        for logged in (False, True):
+            with self.subTest(logged=logged):
+                shared = FakeSharedSessions()
+                shared.seed(
+                    shared.key(12345, 0),
+                    viewer_id=12345,
+                    headers=SHARED_HEADERS,
+                    expires_at=FUTURE_RESET,
+                )
+                mgr, sdk, container, _ = make_shared_mgr(shared, logged=logged)
+                container.set_cron_run()
+                mgr.begin_task()
+                attempts = {"game": 0}
+
+                def handler(next_obj, request):
+                    if isinstance(request, GameRequest) and attempts["game"] == 0:
+                        attempts["game"] += 1
+                        raise ApiException("会话失效", None, 6002)
+                    return NO_RESULT
+
+                nxt = FakeNext(container, viewer_id=12345, handler=handler)
+                await mgr.request(GameRequest(), nxt)
+
+                # 首个真实请求遇到顶号失效：在启动窗口内强制重登一次并重试。
+                self.assertEqual(sdk.login_calls, 1)
+                self.assertIn("ToolSdkLoginRequest", nxt.names())
+                self.assertEqual(nxt.count("GameRequest"), 2)
+                state = shared.snapshot_key(shared.key(12345, 0))
+                self.assertTrue(state.is_valid())
+                self.assertFalse(state.invalidated)
+                self.assertEqual(state.headers["SID"], "sid-after-login")
+
+    async def test_start_first_real_request_daily_reset_expired_response_relogs(self):
+        """启动窗口内首个真实请求因每日重置被拒也按原流程登录并重试。"""
+        shared = FakeSharedSessions()
+        shared.seed(
+            shared.key(12345, 0),
+            viewer_id=12345,
+            headers=SHARED_HEADERS,
+            expires_at=FUTURE_RESET,
+        )
+        mgr, sdk, container, _ = make_shared_mgr(shared, logged=True)
+        container.set_cron_run()
+        mgr.begin_task()
+        attempts = {"game": 0}
+
+        def handler(next_obj, request):
+            if isinstance(request, GameRequest) and attempts["game"] == 0:
+                attempts["game"] += 1
+                shared.states[shared.resolve_key(shared.key(12345, 0))].expires_at = 1
+                raise ApiException("会话失效", None, 6002)
+            return NO_RESULT
+
+        nxt = FakeNext(container, viewer_id=12345, handler=handler)
+        await mgr.request(GameRequest(), nxt)
+
+        self.assertEqual(sdk.login_calls, 1)
+        self.assertIn("ToolSdkLoginRequest", nxt.names())
+        self.assertEqual(nxt.count("GameRequest"), 2)
+        state = shared.snapshot_key(shared.key(12345, 0))
+        self.assertTrue(state.is_valid())
+        self.assertEqual(state.headers["SID"], "sid-after-login")
 
 
 class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):

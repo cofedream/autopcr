@@ -3,7 +3,12 @@ from .apiclient import apiclient, ApiException
 from .sdkclient import sdkclient
 from .datamgr import datamgr
 from .sessionmgr import sessionmgr
-from .sharedsession import is_session_expired_error
+from .sharedsession import (
+    SESSION_EXPIRED_MESSAGE_HINT,
+    SESSION_TAKEN_OVER_MESSAGE,
+    is_session_expired_error,
+    is_session_retryable_error,
+)
 from ..model.error import PanicError
 from .misc import errorhandler, mutexhandler
 from .base import Component, Request, TResponse, RequestHandler
@@ -29,11 +34,11 @@ class PreRequestHandler(Component[apiclient]):
         if isinstance(request, ToolSdkLoginRequest):
             self._container.uid = request.uid
             self.pool._on_sdk_login(self._container)
-        elif self._container.uid is None and self._container.session._logged:
+        elif self._container.uid is None:
             # 复用共享登录会话时跳过了 ToolSdkLoginRequest，但客户端池仍要
             # 像完整登录那样记录 uid：active_uids 防同一账号重复请求，回池
             # 与再次取出时也依赖它。
-            uid = self._container.session.login_uid
+            uid = self._container.session.reused_login_uid()
             if uid:
                 self._container.uid = uid
                 try:
@@ -50,8 +55,13 @@ class PreSessionHandler(Component[apiclient]):
         assert isinstance(self._container, PoolClientWrapper)
         if self._container.session.is_session_expired:
             if not self._container.session.can_relogin_after_session_loss():
-                # 顶号失效后不能先退出登录再自动重登。
-                raise PanicError("当前账号已在其他设备登录，请稍后重试")
+                # 顶号失效或任务中途会话丢失：不能先退出登录再自动重登。
+                message = getattr(
+                    self._container.session, 'session_loss_message', None
+                )
+                if callable(message):
+                    raise PanicError(message())
+                raise PanicError(SESSION_TAKEN_OVER_MESSAGE)
             await self._container.logout()
         return await next.request(request)
 
@@ -65,18 +75,26 @@ class SessionErrorHandler(Component[apiclient]):
             return await next.request(request)
         except ApiException as e:
             session = getattr(self._container, 'session', None)
+            session_error = is_session_expired_error(e)
             can_relogin = True
-            if session is not None and is_session_expired_error(e):
+            if session is not None and session_error:
                 checker = getattr(session, 'can_relogin_after_session_error', None)
                 if callable(checker):
                     can_relogin = bool(checker(e))
-            if can_relogin and (e.result_code == 6002 or e.result_code == 4) and self.retry < SESSION_ERROR_MAX_RETRY:
+            if (
+                can_relogin
+                and is_session_retryable_error(e)
+                and self.retry < SESSION_ERROR_MAX_RETRY
+            ):
                 self.retry += 1
                 await self._container.logout()
                 return await self.request(request, next)
-            if "回到标题界面" in str(e):
-                if can_relogin:
-                    await self._container.logout()
+            if (
+                can_relogin
+                and session_error
+                and SESSION_EXPIRED_MESSAGE_HINT in str(e)
+            ):
+                await self._container.logout()
             raise
         finally:
             self.retry = 0

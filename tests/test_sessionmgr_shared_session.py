@@ -4,7 +4,6 @@ import unittest
 from types import SimpleNamespace
 
 from autopcr.core.apiclient import ApiException
-from autopcr.core.sharedsession import SharedSessionBinding
 from autopcr.model.error import PanicError
 from autopcr.model.models import LoadIndexRequest
 
@@ -17,12 +16,10 @@ from tests._fakes import (
     FakeSdk,
     FakeSharedSessions,
     GameRequest,
+    login_publishes,
+    make_binding,
     make_sessionmgr,
 )
-
-
-def login_publishes(shared):
-    return [publish for publish in shared.publishes if publish["kind"] == "login"]
 
 
 class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
@@ -36,9 +33,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             headers=SHARED_HEADERS,
             expires_at=FUTURE_RESET,
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer(headers={"SID": "stale-sid"})
         mgr = make_sessionmgr(sdk, container)
@@ -83,8 +78,8 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_shared_session_logs_in_and_publishes(self):
         shared = FakeSharedSessions()
-        binding = SharedSessionBinding(
-            shared, platform=0, pending_identifier="acct-uid"
+        binding = make_binding(
+            shared, viewer_id=None, pending_identifier="acct-uid"
         )
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
@@ -142,9 +137,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             headers=SHARED_HEADERS,
             expires_at=1,  # 每日重置时间已过
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
@@ -168,9 +161,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             expires_at=FUTURE_RESET,
             invalidated=True,
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
@@ -195,9 +186,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             headers=SHARED_HEADERS,
             expires_at=FUTURE_RESET,
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer(headers={"SID": "stale-sid"})
         mgr = make_sessionmgr(sdk, container)
@@ -229,9 +218,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             headers=SHARED_HEADERS,
             expires_at=FUTURE_RESET,
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
@@ -261,9 +248,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             headers=SHARED_HEADERS,
             expires_at=FUTURE_RESET,
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
@@ -292,9 +277,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
             headers=SHARED_HEADERS,
             expires_at=FUTURE_RESET,
         )
-        binding = SharedSessionBinding(
-            shared, platform=0, viewer_id=12345, pending_identifier="acct"
-        )
+        binding = make_binding(shared)
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
