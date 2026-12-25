@@ -86,7 +86,7 @@ class FakeAccountManager:
     async def sync_pcr_accounts(self):
         return None
 
-    def load(self, acc, readonly=False):
+    def load(self, acc, readonly=False, use_client=True):
         return self.account
 
 

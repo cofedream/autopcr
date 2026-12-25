@@ -93,14 +93,15 @@ def enable_manual_validator():
     def usermgr_load(qid: str, readonly=False):
         result = usermgr_load_legacy(qid, readonly=readonly)
         accountmgr_load_legacy = result.load
-        def accountmgr_load(account: str = "", readonly=False, force_use_all=False):
-            result = accountmgr_load_legacy(account=account, readonly=readonly, force_use_all=force_use_all)
+        def accountmgr_load(account: str = "", readonly=False, force_use_all=False, use_client=True):
+            result = accountmgr_load_legacy(account=account, readonly=readonly, force_use_all=force_use_all, use_client=use_client)
             async def post_login():
                 validate_dict[qid].append(ValidateInfo(status="ok"))
             account_aenter_legacy = result._do_aenter
             async def account_aenter():
                 res = await account_aenter_legacy()
-                if not res.readonly:
+                # 仅元数据读写（use_client=False）时没有 client，不能挂验证码钩子
+                if not res.readonly and res.client is not None:
                     res.client.session.sdk.append_post_login(post_login)
                     res.client.session.sdk.captchaVerifier = create_validator(qid)
                 return res

@@ -97,11 +97,11 @@ class HttpServer:
         return response
 
     @staticmethod
-    def wrapaccount(readonly = False):
+    def wrapaccount(readonly = False, use_client = True):
         def wrapper(func: Callable[..., Coroutine[Any, Any, Any]]):
             async def inner(accountmgr: AccountManager, acc: str, *args, **kwargs):
                 if acc:
-                    async with accountmgr.load(acc, readonly) as mgr:
+                    async with accountmgr.load(acc, readonly, use_client=use_client) as mgr:
                         return await func(mgr, *args, **kwargs)
                 else: 
                     return "Please specify an account", 400
@@ -317,10 +317,10 @@ class HttpServer:
             acc = data.get("alias", "")
             if acc not in accountmgr.accounts():
                 return "账号不存在", 400
-            async with accountmgr.load(acc) as mgr:
+            async with accountmgr.load(acc, use_client=False) as mgr:
                 for ano in accountmgr.accounts():
                     if ano != acc:
-                        async with accountmgr.load(ano) as other:
+                        async with accountmgr.load(ano, use_client=False) as other:
                             other.data.config = mgr.data.config
             return "配置同步成功", 200
 
@@ -334,7 +334,7 @@ class HttpServer:
         @self.api.route('/account/<string:acc>', methods = ["PUT", "DELETE"])
         @HttpServer.login_required()
         @HttpServer.wrapaccountmgr()
-        @HttpServer.wrapaccount()
+        @HttpServer.wrapaccount(use_client=False)
         async def update_account(account: Account):
             if request.method == "PUT":
                 data = await request.get_json()
@@ -377,7 +377,7 @@ class HttpServer:
         @self.api.route('/account/<string:acc>/config', methods = ['PUT'])
         @HttpServer.login_required()
         @HttpServer.wrapaccountmgr(readonly = True)
-        @HttpServer.wrapaccount()
+        @HttpServer.wrapaccount(use_client=False)
         async def put_config(mgr: Account):
             data = await request.get_json()
             mgr.data.config.update(data)

@@ -60,11 +60,14 @@ BATCHINFO = "BATCH_RUNNER"
 class Account(ModuleManager):
     _account_locks: Dict[str, Lock] = dict()
 
-    def __init__(self, parent: 'AccountManager', qid: str, account: str, readonly: bool = False):
+    def __init__(self, parent: 'AccountManager', qid: str, account: str, readonly: bool = False, use_client: bool = True):
         self._filename = parent.path(account)
         self._lck = Account._account_locks.setdefault(self._filename, Lock())
         self._parent = parent
         self.readonly = readonly
+        self.use_client = use_client
+        self._lock_acquired = False
+        self.client = None
         self._id = hashlib.md5(account.encode('utf-8')).hexdigest()
 
         if not os.path.exists(self._filename):
@@ -87,7 +90,18 @@ class Account(ModuleManager):
         if not self.readonly:
             logger.debug(f"Acquire lock {self._filename}")
             await self._lck.acquire()
-            await super().__aenter__()
+            self._lock_acquired = True
+            try:
+                # 只读写账号元数据（保存凭据/配置）时跳过 SDK 客户端初始化：
+                # 新账号尚无凭据，初始化客户端必然失败，不能反过来阻塞凭据保存。
+                if self.use_client:
+                    await super().__aenter__()
+            except BaseException:
+                # __aenter__ 失败时 Python 不会调用 __aexit__，这里必须释放锁
+                self._lck.release()
+                self._lock_acquired = False
+                logger.debug(f"Release lock {self._filename} after enter failure")
+                raise
         return self
 
     async def __aenter__(self):
@@ -95,11 +109,18 @@ class Account(ModuleManager):
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
         if not self.readonly:
-            await super().__aexit__(exc_type, exc_val, exc_tb)
-            if self.data != self.old_data:
-                await self.save_data()
-            self._lck.release()
-            logger.debug(f"Release lock {self._filename}")
+            try:
+                if self.client is not None:
+                    await super().__aexit__(exc_type, exc_val, exc_tb)
+            finally:
+                try:
+                    if self.data != self.old_data:
+                        await self.save_data()
+                finally:
+                    if self._lock_acquired:
+                        self._lck.release()
+                        self._lock_acquired = False
+                        logger.debug(f"Release lock {self._filename}")
 
     async def save_data(self):
         with open(self._filename, 'w') as f:
@@ -319,8 +340,8 @@ class Account(ModuleManager):
         return self._parent._parent.is_clan_battle_forbidden(username.lower())
 
 class AccountBatch(Account):
-    def __init__(self, parent: 'AccountManager', qid: str, accounts: str = BATCHINFO, readonly: bool = False, force_use_all: bool = False):
-        super().__init__(parent, qid, accounts, readonly)
+    def __init__(self, parent: 'AccountManager', qid: str, accounts: str = BATCHINFO, readonly: bool = False, force_use_all: bool = False, use_client: bool = True):
+        super().__init__(parent, qid, accounts, readonly, use_client)
         if force_use_all:
             self.enable_account = sorted(list(self._parent.accounts()))
         else:
@@ -630,18 +651,18 @@ class AccountManager:
     def validate_password(self, password: str) -> bool:
         return self.secret.password == password
 
-    def load(self, account: str = "", readonly = False, force_use_all: bool = False) -> Account:
+    def load(self, account: str = "", readonly = False, force_use_all: bool = False, use_client: bool = True) -> Account:
         if not AccountManager.pathsyntax.fullmatch(account):
             raise AccountException(f'非法账户名{account}')
         if account == BATCHINFO:
-            return AccountBatch(self, self.qid, account, readonly = readonly, force_use_all = force_use_all)
+            return AccountBatch(self, self.qid, account, readonly = readonly, force_use_all = force_use_all, use_client = use_client)
         if not account:
             account = self.secret.default_account
         if not account and len(list(self.accounts())) == 1:
             account = list(self.accounts())[0]
         if not account:
             raise AccountException('No default account')
-        return Account(self, self.qid, account, readonly)
+        return Account(self, self.qid, account, readonly, use_client)
 
     def path(self, account: str) -> str:
         return os.path.join(self.root, account + '.json')
