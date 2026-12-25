@@ -163,6 +163,8 @@ class PoolClientWrapper(pcrclient):
             self._sema_acquired = False
 
     def deactivate(self):
+        # 一次任务结束：后续请求恢复普通（非任务）自动请求的会话规则。
+        self.session.end_task()
         self._release_sema_if_needed()
         try:
             if self.data.ready:

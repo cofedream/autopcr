@@ -66,6 +66,8 @@ class StartupSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
                 mgr, sdk, container, _ = make_shared_mgr(shared)
                 if context == "cron":
                     container.set_cron_run()
+                if context != "background":
+                    mgr.begin_task()
                 nxt = FakeNext(container, viewer_id=12345)
 
                 if context == "manual":
@@ -108,6 +110,7 @@ class StartupSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
                     mgr, sdk, container, _ = make_shared_mgr(shared)
                     if context == "cron":
                         container.set_cron_run()
+                    mgr.begin_task()
                     nxt = FakeNext(container, viewer_id=12345)
 
                     if context == "manual":
@@ -163,6 +166,7 @@ class StartupSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
                 )
                 mgr, sdk, container, _ = make_shared_mgr(shared, logged=logged)
                 container.set_cron_run()
+                mgr.begin_task()
                 nxt = FakeNext(container, viewer_id=12345)
 
                 await mgr.request(GameRequest(), nxt)
@@ -190,6 +194,7 @@ class StartupSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
                     invalidated=True,
                 )
                 mgr, sdk, container, _ = make_shared_mgr(shared, logged=logged)
+                mgr.begin_task()
                 nxt = FakeNext(container, viewer_id=12345)
 
                 with explicit_session_action():
@@ -223,6 +228,7 @@ class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
                 mgr, sdk, container, _ = make_shared_mgr(shared)
                 if context == "cron":
                     container.set_cron_run()
+                mgr.begin_task()
 
                 # 任务启动成功：复用共享会话，不做完整登录。
                 first = FakeNext(container, viewer_id=12345)
@@ -275,6 +281,7 @@ class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
         )
         mgr, sdk, container, _ = make_shared_mgr(shared)
         container.set_cron_run()
+        mgr.begin_task()
         first = FakeNext(container, viewer_id=12345)
         await mgr.request(GameRequest(), first)
         self.assertEqual(sdk.login_calls, 0)
@@ -286,6 +293,123 @@ class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
             lease.invalidate()
         await mgr.clear_session()
 
+        nxt = FakeNext(container, viewer_id=12345)
+        with self.assertRaises(PanicError):
+            await mgr.request(GameRequest(), nxt)
+
+        self.assertEqual(sdk.login_calls, 0)
+        self.assertNotIn("ToolSdkLoginRequest", nxt.names())
+        self.assertEqual(nxt.calls, [])
+        self.assertEqual(len(login_publishes(shared)), publishes_before)
+
+    async def test_mid_task_daily_reset_expiry_stops_without_relogin(self):
+        for context in ("cron", "manual"):
+            with self.subTest(context=context):
+                shared = FakeSharedSessions()
+                shared.seed(
+                    shared.key(12345, 0),
+                    viewer_id=12345,
+                    headers=SHARED_HEADERS,
+                    expires_at=FUTURE_RESET,
+                )
+                mgr, sdk, container, _ = make_shared_mgr(shared)
+                if context == "cron":
+                    container.set_cron_run()
+                mgr.begin_task()
+                first = FakeNext(container, viewer_id=12345)
+                if context == "manual":
+                    with explicit_session_action():
+                        await mgr.request(GameRequest(), first)
+                else:
+                    await mgr.request(GameRequest(), first)
+                self.assertEqual(sdk.login_calls, 0)
+                publishes_before = len(login_publishes(shared))
+
+                # 每日重置：共享会话过期。任务已经通过启动阶段，中途检测到
+                # 过期应立即停止，不在本次任务内重新登录。
+                shared.seed(
+                    shared.key(12345, 0),
+                    viewer_id=12345,
+                    headers=SHARED_HEADERS,
+                    expires_at=1,
+                )
+                second = FakeNext(container, viewer_id=12345)
+                if context == "manual":
+                    with explicit_session_action():
+                        with self.assertRaises(PanicError):
+                            await mgr.request(GameRequest(), second)
+                else:
+                    with self.assertRaises(PanicError):
+                        await mgr.request(GameRequest(), second)
+
+                self.assertEqual(sdk.login_calls, 0)
+                self.assertNotIn("ToolSdkLoginRequest", second.names())
+                self.assertEqual(second.calls, [])
+                self.assertEqual(len(login_publishes(shared)), publishes_before)
+                state = shared.snapshot_key(shared.key(12345, 0))
+                self.assertTrue(state.is_expired())
+
+    async def test_mid_task_daily_reset_expired_response_does_not_retry(self):
+        shared = FakeSharedSessions()
+        shared.seed(
+            shared.key(12345, 0),
+            viewer_id=12345,
+            headers=SHARED_HEADERS,
+            expires_at=FUTURE_RESET,
+        )
+        mgr, sdk, container, _ = make_shared_mgr(shared)
+        container.set_cron_run()
+        mgr.begin_task()
+        first = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), first)
+        self.assertEqual(sdk.login_calls, 0)
+        publishes_before = len(login_publishes(shared))
+
+        state = shared.states[shared.resolve_key(shared.key(12345, 0))]
+
+        def daily_reset_then_session_error(next_obj, request):
+            # 请求发出后服务端已完成每日重置：旧会话过期并返回失效响应。
+            state.expires_at = 1
+            raise ApiException("会话失效", None, 6002)
+
+        second = FakeNext(
+            container, viewer_id=12345, handler=daily_reset_then_session_error
+        )
+        with self.assertRaises(PanicError):
+            await mgr.request(GameRequest(), second)
+
+        # 任务执行中途检测到掉线（即使原因是每日重置）也立即停止，不重试/重登。
+        self.assertEqual(sdk.login_calls, 0)
+        self.assertEqual(second.count("GameRequest"), 1)
+        self.assertNotIn("ToolSdkLoginRequest", second.names())
+        self.assertEqual(len(login_publishes(shared)), publishes_before)
+        self.assertTrue(shared.snapshot_key(shared.key(12345, 0)).invalidated)
+
+    async def test_mid_task_cleanup_cannot_relogin_after_daily_reset(self):
+        shared = FakeSharedSessions()
+        shared.seed(
+            shared.key(12345, 0),
+            viewer_id=12345,
+            headers=SHARED_HEADERS,
+            expires_at=FUTURE_RESET,
+        )
+        mgr, sdk, container, _ = make_shared_mgr(shared)
+        container.set_cron_run()
+        mgr.begin_task()
+        first = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), first)
+        self.assertEqual(sdk.login_calls, 0)
+        publishes_before = len(login_publishes(shared))
+
+        # 每日重置后共享会话过期，本地会话被清理（类似 SessionErrorHandler /
+        # auto_relogin 的 logout 路径）。任务已启动，不在任务内重新登录。
+        shared.seed(
+            shared.key(12345, 0),
+            viewer_id=12345,
+            headers=SHARED_HEADERS,
+            expires_at=1,
+        )
+        await mgr.clear_session()
         nxt = FakeNext(container, viewer_id=12345)
         with self.assertRaises(PanicError):
             await mgr.request(GameRequest(), nxt)
@@ -369,6 +493,7 @@ class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
         )
         mgr, sdk, container, _ = make_shared_mgr(shared)
         container.set_cron_run()
+        mgr.begin_task()
         attempts = {"load": 0}
 
         def handler(next_obj, request):
@@ -437,7 +562,7 @@ class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("ToolSdkLoginRequest", nxt.names())
         self.assertFalse(mgr._logged)
 
-    async def test_daily_reset_expired_session_still_logs_in_after_task_started(self):
+    async def test_daily_reset_expired_session_still_logs_in_for_non_task_request(self):
         shared = FakeSharedSessions()
         shared.seed(
             shared.key(12345, 0),
@@ -450,7 +575,7 @@ class LateSessionPolicyTests(unittest.IsolatedAsyncioTestCase):
         await mgr.request(GameRequest(), first)
         self.assertEqual(sdk.login_calls, 0)
 
-        # 每日重置后旧会话过期：不是顶号，重新登录是安全的。
+        # 非任务自动请求：每日重置后旧会话过期不是顶号，重新登录是安全的。
         shared.seed(
             shared.key(12345, 0),
             viewer_id=12345,

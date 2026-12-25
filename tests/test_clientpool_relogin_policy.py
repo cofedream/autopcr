@@ -2,7 +2,8 @@
 
 SessionErrorHandler 的 6002/4 重试、auto_relogin 的 status 3 清理与
 PreSessionHandler 的本地过期清理，都必须在共享会话因顶号失效时停止，
-不退出登录、不重新登录；每日重置后的过期会话保持原来的重登行为。
+不退出登录、不重新登录；任务执行中途的每日重置过期同样立即停止。
+非任务自动请求与任务启动阶段的每日重置过期保持原来的重登行为。
 """
 
 import unittest
@@ -21,6 +22,7 @@ from tests._fakes import (
     FUTURE_RESET,
     SHARED_HEADERS,
     FakeContainer,
+    FakeNext,
     FakeSdk,
     FakeSharedSessions,
     GameRequest,
@@ -114,6 +116,7 @@ class PreSessionHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
     async def test_cron_start_allows_logout_for_invalidated_at_startup(self):
         mgr, sdk, container, shared = make_policy_session(invalidated=True)
         container.set_cron_run()
+        mgr.begin_task()
         client = FakePoolClient(mgr)
         handler = PreSessionHandler(pool=None)
         handler.register_to(client)
@@ -124,6 +127,45 @@ class PreSessionHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
         # 到点定时任务启动阶段允许按原流程清理本地状态，后续由登录路径重登。
         self.assertEqual(client.logout_calls, 1)
         self.assertEqual(len(chain.requests), 1)
+
+    async def test_task_start_daily_reset_expiry_still_allows_logout(self):
+        mgr, sdk, container, shared = make_policy_session(expired=True)
+        container.set_cron_run()
+        mgr.begin_task()
+        client = FakePoolClient(mgr)
+        handler = PreSessionHandler(pool=None)
+        handler.register_to(client)
+        chain = RecordingChain(SimpleNamespace())
+
+        await handler.request(GameRequest(), chain)
+
+        # 任务启动阶段（尚未通过启动检查）仍按原流程清理过期会话。
+        self.assertEqual(client.logout_calls, 1)
+        self.assertEqual(len(chain.requests), 1)
+
+    async def test_task_mid_daily_reset_expiry_stops_without_logout(self):
+        mgr, sdk, container, shared = make_policy_session()
+        container.set_cron_run()
+        mgr.begin_task()
+        # 启动请求通过后，任务进入执行阶段。
+        started = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), started)
+        self.assertTrue(mgr._logged)
+
+        # 每日重置：共享会话过期，本地会话也到达每日重置时间。
+        shared.states[shared.resolve_key(shared.key(12345, 0))].expires_at = 1
+        client = FakePoolClient(mgr)
+        handler = PreSessionHandler(pool=None)
+        handler.register_to(client)
+        chain = RecordingChain(SimpleNamespace())
+
+        with self.assertRaises(PanicError):
+            await handler.request(GameRequest(), chain)
+
+        # 任务执行中途的每日重置过期也不能退出登录后重登，立即停止。
+        self.assertEqual(client.logout_calls, 0)
+        self.assertEqual(chain.requests, [])
+        self.assertEqual(sdk.login_calls, 0)
 
 
 class SessionErrorHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
@@ -196,6 +238,27 @@ class SessionErrorHandlerPolicyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(client.logout_calls, 1)
         self.assertEqual(len(chain.requests), 1)
 
+    async def test_task_mid_daily_reset_6002_does_not_logout_or_retry(self):
+        mgr, sdk, container, shared = make_policy_session()
+        container.set_cron_run()
+        mgr.begin_task()
+        started = FakeNext(container, viewer_id=12345)
+        await mgr.request(GameRequest(), started)
+
+        shared.states[shared.resolve_key(shared.key(12345, 0))].expires_at = 1
+        client = FakePoolClient(mgr)
+        handler = SessionErrorHandler(pool=None)
+        handler.register_to(client)
+        chain = RecordingChain(ApiException("会话失效", None, 6002))
+
+        with self.assertRaises(ApiException):
+            await handler.request(GameRequest(), chain)
+
+        # 任务执行中途的每日重置过期响应也不重试/重登。
+        self.assertEqual(client.logout_calls, 0)
+        self.assertEqual(len(chain.requests), 1)
+        self.assertEqual(sdk.login_calls, 0)
+
 
 class _FakeActivatePool:
     def __init__(self):
@@ -227,6 +290,7 @@ class TaskBoundaryTests(unittest.IsolatedAsyncioTestCase):
         sdk = FakeSdk(shared_session=binding)
         container = FakeContainer()
         mgr = make_sessionmgr(sdk, container)
+        mgr._task_active = False
         mgr._task_ready = True
         mgr._startup_relogin_allowed = False
 
@@ -237,6 +301,11 @@ class TaskBoundaryTests(unittest.IsolatedAsyncioTestCase):
         await client.activate()
 
         # 每次 activate 都视为新任务：重新做一次启动检查与一次启动重登许可。
+        self.assertTrue(mgr._task_active)
+        self.assertFalse(mgr._task_ready)
+
+        mgr.end_task()
+        self.assertFalse(mgr._task_active)
         self.assertFalse(mgr._task_ready)
 
 
