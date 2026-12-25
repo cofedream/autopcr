@@ -14,6 +14,7 @@ from quart_rate_limiter import RateLimiter, rate_limit, RateLimitExceeded
 
 from .validator import validate_dict, ValidateInfo, validate_ok_dict, enable_manual_validator
 from ..constants import CACHE_DIR, ALLOW_REGISTER, SUPERUSER, CHANNEL_OPTION, BSDK, URL_PREFIX, DEBUG_LOG
+from ..core.sharedsession import explicit_session_action
 from ..module.accountmgr import Account, AccountManager, instance as usermgr, AccountException, UserData, \
     PermissionLimitedException, UserDisabledException, UserException
 from ..util.draw import instance as drawer
@@ -387,7 +388,9 @@ class HttpServer:
         @HttpServer.wrapaccountmgr(readonly=True)
         @HttpServer.wrapaccount()
         async def do_daily(mgr: Account):
-            await mgr.do_daily(mgr._parent.secret.clan)
+            # 手动网页动作：启动时若共享会话因顶号失效，允许强制重登。
+            with explicit_session_action():
+                await mgr.do_daily(mgr._parent.secret.clan)
             return await mgr.generate_result_info(), 200
 
         @self.api.route('/account/<string:acc>/daily_result', methods = ['GET'])
@@ -422,7 +425,8 @@ class HttpServer:
         async def do_single(mgr: Account):
             data = await request.get_json()
             order = data.get("order", "")
-            await mgr.do_from_key(deepcopy(mgr.config), order, mgr._parent.secret.clan)
+            with explicit_session_action():
+                await mgr.do_from_key(deepcopy(mgr.config), order, mgr._parent.secret.clan)
             resp = mgr.get_single_result_list(order)
             resp = [r.response(f'{URL_PREFIX}/api/account/{{}}' + f'/single_result/{order}/{r.key}') for r in resp]
             return resp, 200
