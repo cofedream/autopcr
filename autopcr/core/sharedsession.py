@@ -9,6 +9,8 @@ autopcr 原来的登录流程，也方便测试替换成假共享会话。
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from time import time
 from typing import Any, Optional
 
@@ -18,6 +20,28 @@ SESSION_EXPIRED_RESULT_CODES = frozenset({201, 4, 6002})
 SESSION_EXPIRED_STATUS = 3
 #: 服务端要求「回到标题界面」时消息里会带这几个字。
 SESSION_EXPIRED_MESSAGE_HINT = "回到标题界面"
+
+#: 手动网页动作（例如 ``do_daily`` / ``do_single``）的请求上下文标记。
+#: 只有被显式标记的动作在启动时发现共享会话因顶号失效才允许强制重登；
+#: 普通后台请求、只读/元数据网页请求不在这个上下文里。
+_EXPLICIT_SESSION_ACTION: ContextVar[bool] = ContextVar(
+    "autopcr_explicit_session_action", default=False
+)
+
+
+def is_explicit_session_action() -> bool:
+    """当前协程上下文是否处于显式动作（手动网页动作）。"""
+    return bool(_EXPLICIT_SESSION_ACTION.get())
+
+
+@contextmanager
+def explicit_session_action():
+    """标记当前请求上下文是显式动作，允许启动时忽略顶号失效强制重登。"""
+    token = _EXPLICIT_SESSION_ACTION.set(True)
+    try:
+        yield
+    finally:
+        _EXPLICIT_SESSION_ACTION.reset(token)
 
 
 def is_session_expired_error(exc: BaseException) -> bool:
@@ -116,6 +140,23 @@ class SharedSessionBinding:
     def request_scope(self):
         return self.sessions.request(self.key)
 
+    def snapshot(self):
+        """只读读取当前共享会话快照；共享会话不支持只读查询时返回 ``None``。"""
+        snapshot_key = getattr(self.sessions, "snapshot_key", None)
+        if snapshot_key is None:
+            return None
+        resolve_key = getattr(self.sessions, "resolve_key", None)
+        key = self.key
+        if resolve_key is not None:
+            try:
+                key = resolve_key(key)
+            except Exception:  # noqa: BLE001 - 读取失败按未知处理
+                pass
+        try:
+            return snapshot_key(key)
+        except Exception:  # noqa: BLE001 - 读取失败按未知处理
+            return None
+
     def expires_at_from_daily_reset(self, value: object) -> Optional[int]:
         return self._expires_at_from_daily_reset(value)
 
@@ -134,6 +175,8 @@ __all__ = [
     "SESSION_EXPIRED_RESULT_CODES",
     "SESSION_EXPIRED_STATUS",
     "SharedSessionBinding",
+    "explicit_session_action",
     "expires_at_from_daily_reset",
+    "is_explicit_session_action",
     "is_session_expired_error",
 ]

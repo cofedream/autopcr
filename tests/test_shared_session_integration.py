@@ -19,6 +19,7 @@ except Exception:  # pragma: no cover - 旧版 pcr-account 下跳过
     pcr_expires_at_from_daily_reset = None
 
 from autopcr.core.sharedsession import SharedSessionBinding
+from autopcr.model.error import PanicError
 from autopcr.model.models import CheckGameStartRequest
 
 from tests._fakes import (
@@ -215,7 +216,7 @@ class SharedSessionIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(state.is_valid())
         self.assertEqual(state.headers["SID"], "sid-from-b")
 
-    async def test_other_client_invalidation_keeps_ticket_02_old_relogin(self):
+    async def test_other_client_invalidation_fails_fast_until_cron_start(self):
         shared = PcrSharedSessions()
         sdk = FakeSdk(
             shared_session=make_binding(shared),
@@ -233,18 +234,26 @@ class SharedSessionIntegrationTests(unittest.IsolatedAsyncioTestCase):
             lease.invalidate()
         self.assertTrue(shared.snapshot(12345, 0).invalidated)
 
-        # 工单 02 不实现顶号后的重登策略：沿用旧行为，下一次需要登录时重登并
-        # 发布新会话（清除 invalidated）。
+        # 顶号后的自动请求快速失败，不重新登录。
         await mgr.clear_session()
         next_b = FakeNext(container, viewer_id=12345, new_sid="sid-second")
-        await mgr.request(GameRequest(), next_b)
+        with self.assertRaises(PanicError):
+            await mgr.request(GameRequest(), next_b)
+        self.assertEqual(sdk.login_calls, 1)
+        self.assertNotIn("ToolSdkLoginRequest", next_b.names())
+        self.assertTrue(shared.snapshot(12345, 0).invalidated)
 
-        # 走的是完整登录流程（B 站 token 可来自本地缓存，但仍有 SDK 登录请求）。
-        self.assertIn("ToolSdkLoginRequest", next_b.names())
+        # 到点定时任务启动时允许重新登录并发布新会话（清除 invalidated）。
+        container.set_cron_run()
+        mgr.begin_task()
+        next_c = FakeNext(container, viewer_id=12345, new_sid="sid-cron")
+        await mgr.request(GameRequest(), next_c)
+        # 走完整登录流程（B 站 token 可来自本地缓存，但仍有 SDK 登录请求）。
+        self.assertIn("ToolSdkLoginRequest", next_c.names())
         state = shared.snapshot(12345, 0)
         self.assertTrue(state.is_valid())
         self.assertFalse(state.invalidated)
-        self.assertEqual(state.headers["SID"], "sid-second")
+        self.assertEqual(state.headers["SID"], "sid-cron")
 
     async def test_request_lock_serializes_clients_and_shares_new_headers(self):
         shared = PcrSharedSessions()

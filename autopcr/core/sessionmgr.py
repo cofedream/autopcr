@@ -1,7 +1,7 @@
 from .base import Component, RequestHandler
 from .apiclient import apiclient, ApiException
 from .sdkclient import sdkclient
-from .sharedsession import is_session_expired_error
+from .sharedsession import is_explicit_session_action, is_session_expired_error
 import json, os, random
 from ..model.models import *
 from ..constants import CACHE_DIR
@@ -23,6 +23,11 @@ class sessionmgr(Component[apiclient]):
         self._sdkaccount = None
         self.session_expire_time = 0
         self._viewer_id = None
+        # 一次任务（定时任务或手动网页动作）的启动检查状态：
+        # _task_ready 表示本次任务已经做过共享会话启动检查；_startup_relogin_allowed
+        # 只在启动检查阶段为真，之后不再因为任务仍未结束而重复允许重登。
+        self._task_ready = False
+        self._startup_relogin_allowed = False
         self.id = hashlib.md5(self.sdk.account.encode('utf-8')).hexdigest()
         if not os.path.exists(self.cacheDir):
             os.makedirs(self.cacheDir)
@@ -48,6 +53,42 @@ class sessionmgr(Component[apiclient]):
             return None
         uid = getattr(binding, 'login_uid', None)
         return uid or None
+
+    def begin_task(self):
+        """开始一次任务：重置共享会话的启动检查状态。
+
+        定时任务与手动网页动作只在启动时检查一次共享会话；后续请求（包括
+        自动重试与会话清理）不再拥有启动时的重登许可。
+        """
+        self._task_ready = False
+        self._startup_relogin_allowed = False
+
+    def _container_is_cron_run(self) -> bool:
+        checker = getattr(self._container, 'is_cron_run', None)
+        if not callable(checker):
+            return False
+        try:
+            return bool(checker())
+        except Exception:
+            return False
+
+    def _startup_context_allows_relogin(self) -> bool:
+        """当前是否处于「到点定时任务」或「显式手动动作」的启动上下文。"""
+        if self._task_ready:
+            return False
+        return self._container_is_cron_run() or is_explicit_session_action()
+
+    def _shared_session_snapshot(self):
+        binding = self.shared_session
+        if binding is None:
+            return None
+        snapshot = getattr(binding, 'snapshot', None)
+        if not callable(snapshot):
+            return None
+        try:
+            return snapshot()
+        except Exception:
+            return None
 
     async def _bililogin(self):
         uid, access_key = await self.sdk.login()
@@ -190,8 +231,8 @@ class sessionmgr(Component[apiclient]):
                 if "维护" in str(e):
                     raise PanicError(str(e))
                 if reuse and is_session_expired_error(e):
-                    # 共享会话看起来有效但游戏服已拒绝：交给调用方标记失效并回退
-                    # 到完整登录（工单 02 保持的旧行为）。
+                    # 共享会话看起来有效但游戏服已拒绝：交给调用方标记失效，
+                    # 由启动策略决定是否回退到完整登录。
                     raise _SharedSessionReuseFailed() from e
                 pass
         else:
@@ -218,19 +259,52 @@ class sessionmgr(Component[apiclient]):
     def _allow_relogin_after_invalidated(self, state) -> bool:
         """共享会话因顶号失效（未到每日重置）时是否允许重新登录。
 
-        这是给工单 03 的策略接缝：工单 02 保持旧行为，一律允许重新登录；
-        工单 03 会在这里按「到点定时任务 ``cron_run`` / 手动网页动作 / 非定时
-        自动重试」区分，非显式自动请求应快速失败而不是重新登录。
+        只有到点定时任务（``cron_run`` 标记）或手动网页动作的启动阶段允许；
+        启动之后（含自动重试、会话清理后的下一次登录）一律快速失败。
         """
-        return True
+        return bool(self._startup_relogin_allowed)
 
     def _handle_shared_session_invalid(self, lease, ex) -> None:
         """游戏请求返回会话失效时调用。
 
-        工单 02 只把共享会话标记失效，其余沿用旧的重试/重登行为；工单 03
-        会在这里接入顶号后的非定时自动请求快速失败与任务中途掉线停止。
+        顶号导致会话失效：标记共享会话失效，并立即通过现有任务错误通道
+        停止当前任务/请求；不会退出登录后重试，也不会重新登录。每日重置
+        后的过期会话是安全的，仍沿用原来的重试/重登流程。
         """
+        state = lease.session
+        was_expired = bool(state is not None and state.is_expired())
         lease.invalidate()
+        if not was_expired:
+            raise PanicError("当前账号已在其他设备登录，请稍后重试") from ex
+
+    def can_relogin_after_session_loss(self) -> bool:
+        """本地会话过期（PreSessionHandler 清理）时是否允许退出登录后重登。
+
+        顶号失效且未到每日重置时不允许；没有共享会话、会话不存在/已过期
+        或处于定时任务/手动动作启动阶段时按原流程处理。
+        """
+        binding = self.shared_session
+        if binding is None:
+            return True
+        state = self._shared_session_snapshot()
+        if state is None or state.is_expired() or not state.invalidated:
+            return True
+        return self._startup_relogin_allowed or self._startup_context_allows_relogin()
+
+    def can_relogin_after_session_error(self, error) -> bool:
+        """会话错误响应（SessionErrorHandler / auto_relogin）是否允许重登。
+
+        顶号失效后不允许退出登录再重试；每日重置后的过期会话重登是安全的。
+        """
+        if not is_session_expired_error(error):
+            return True
+        binding = self.shared_session
+        if binding is None:
+            return True
+        state = self._shared_session_snapshot()
+        if state is None:
+            return True
+        return bool(state.is_expired())
 
     async def _ensure_login(self, next: RequestHandler):
         binding = self.shared_session
@@ -251,15 +325,17 @@ class sessionmgr(Component[apiclient]):
                     await self._login(next, reuse=True)
                 except _SharedSessionReuseFailed:
                     lease.invalidate()
+                    if not self._allow_relogin_after_invalidated(state):
+                        raise PanicError("当前账号已在其他设备登录，请稍后重试")
                     await self._login(next)
                 await self._publish_login(binding, lease)
             else:
                 if (state is not None and state.invalidated and not state.is_expired()
                         and not self._allow_relogin_after_invalidated(state)):
-                    # 工单 03 的快速失败路径；工单 02 默认不会走到这里。
+                    # 顶号失效且不在定时任务/手动动作的启动阶段：快速失败。
                     raise PanicError("当前账号已在其他设备登录，请稍后重试")
-                # 没有共享会话、已过期（每日重置）或顶号失效：工单 02 暂时沿用
-                # 旧行为，完整登录成功后发布会话。
+                # 没有共享会话、已过期（每日重置）或启动阶段允许重登的顶号失效：
+                # 完整登录成功后发布会话。
                 await self._login(next)
                 await self._publish_login(binding, lease)
             binding.follow(lease)
@@ -273,11 +349,44 @@ class sessionmgr(Component[apiclient]):
             return await next.request(request)
         except ApiException as ex:
             if ex.status == 3 and self.auto_relogin:
-                self._logged = False
+                # 顶号失效后不能把本地会话清成未登录再自动重登；每日重置后的
+                # 过期会话与未接入共享会话的旧账号保持原行为。
+                if self.can_relogin_after_session_error(ex):
+                    self._logged = False
             raise
 
+    async def _prepare_startup_session(self):
+        """任务启动时检查本地已登录的客户端是否还能复用共享会话。
+
+        本地客户端可能来自客户端池（``_logged`` 仍为真），但共享会话可能已
+        被顶号失效、每日重置过期或被清理。有效则采用最新会话；否则丢弃本地
+        登录态，交给正常的登录/快速失败路径处理。
+        """
+        binding = self.shared_session
+        if binding is None:
+            return
+        async with binding.request_scope() as lease:
+            state = lease.session
+            if state is not None and state.is_valid():
+                lease.adopt(self._container._headers)
+                if lease.viewer_id is not None:
+                    self._container.viewer_id = lease.viewer_id
+                binding.follow(lease)
+                return
+        await self.clear_session()
+
     async def request(self, request: Request[TResponse], next: RequestHandler) -> TResponse:
-        if not self._logged:
+        if not self._task_ready:
+            self._startup_relogin_allowed = self._startup_context_allows_relogin()
+            self._task_ready = True
+            try:
+                if self._logged:
+                    await self._prepare_startup_session()
+                if not self._logged:
+                    await self._ensure_login(next)
+            finally:
+                self._startup_relogin_allowed = False
+        elif not self._logged:
             await self._ensure_login(next)
         binding = self.shared_session
         if binding is None:
@@ -286,6 +395,11 @@ class sessionmgr(Component[apiclient]):
         # 把锁，不会和其他客户端交错改写会话头。
         async with binding.request_scope() as lease:
             had_session = lease.session is not None
+            state = lease.session
+            if (state is not None and state.invalidated and not state.is_expired()):
+                # 顶号后的自动请求（任务启动后的后续请求/重试）直接快速失败，
+                # 连游戏服都不再请求，更不会重新登录。
+                raise PanicError("当前账号已在其他设备登录，请稍后重试")
             lease.adopt(self._container._headers)
             if lease.viewer_id is not None:
                 self._container.viewer_id = lease.viewer_id
@@ -297,8 +411,8 @@ class sessionmgr(Component[apiclient]):
                 raise
             finally:
                 if lease.session is not None:
-                    # 包括业务错误响应带回的新会话头；工单 03 会在顶号后于
-                    # 此处/重试层接入非定时快速失败与中途掉线停止策略。
+                    # 包括业务错误响应带回的新会话头；顶号后的快速失败与
+                    # 任务中途掉线停止由上面的失效处理与重试层策略完成。
                     lease.publish(self._container._headers, replace=True)
                 binding.follow(lease)
 

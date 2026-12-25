@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from autopcr.core.apiclient import ApiException
 from autopcr.core.sharedsession import SharedSessionBinding
+from autopcr.model.error import PanicError
 from autopcr.model.models import LoadIndexRequest
 
 from tests._fakes import (
@@ -158,7 +159,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.expires_at, FUTURE_RESET)
         self.assertEqual(state.headers["SID"], "sid-after-login")
 
-    async def test_invalidated_session_keeps_old_relogin_behavior_in_ticket_02(self):
+    async def test_invalidated_session_fails_fast_for_automatic_request(self):
         shared = FakeSharedSessions()
         shared.seed(
             shared.key(12345, 0),
@@ -175,15 +176,16 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         mgr = make_sessionmgr(sdk, container)
         nxt = FakeNext(container, viewer_id=12345)
 
-        await mgr.request(GameRequest(), nxt)
+        with self.assertRaises(PanicError):
+            await mgr.request(GameRequest(), nxt)
 
-        # 工单 02 不实现顶号后的重登策略：暂时沿用旧行为，完整登录后重新发布。
-        self.assertEqual(sdk.login_calls, 1)
-        self.assertIn("ToolSdkLoginRequest", nxt.names())
+        # 工单 03：顶号失效后非定时、非显式的自动请求快速失败，不重新登录，
+        # 也不清除共享会话的失效标记。
+        self.assertEqual(sdk.login_calls, 0)
+        self.assertNotIn("ToolSdkLoginRequest", nxt.names())
         state = shared.snapshot_key(shared.key(12345, 0))
-        self.assertTrue(state.is_valid())
-        self.assertFalse(state.invalidated)
-        self.assertEqual(len(login_publishes(shared)), 1)
+        self.assertTrue(state.invalidated)
+        self.assertEqual(login_publishes(shared), [])
 
     async def test_request_adopts_and_publishes_updated_headers(self):
         shared = FakeSharedSessions()
@@ -251,7 +253,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.headers["REQUEST-ID"], "req-from-error")
         self.assertFalse(state.invalidated)
 
-    async def test_session_invalid_response_marks_shared_session_invalidated(self):
+    async def test_session_invalid_response_marks_invalidated_and_stops(self):
         shared = FakeSharedSessions()
         shared.seed(
             shared.key(12345, 0),
@@ -273,7 +275,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
 
         nxt = FakeNext(container, handler=handler)
 
-        with self.assertRaises(ApiException):
+        with self.assertRaises(PanicError):
             await mgr.request(GameRequest(), nxt)
 
         state = shared.snapshot_key(shared.key(12345, 0))
@@ -282,7 +284,7 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state.headers["SID"], "sid-session-error")
         self.assertEqual(len(shared.invalidations), 1)
 
-    async def test_reuse_session_invalid_during_init_falls_back_to_full_login(self):
+    async def test_reuse_session_invalid_during_init_fails_fast_for_automatic_request(self):
         shared = FakeSharedSessions()
         shared.seed(
             shared.key(12345, 0),
@@ -306,15 +308,16 @@ class SessionLoginSharedSessionTests(unittest.IsolatedAsyncioTestCase):
 
         nxt = FakeNext(container, viewer_id=12345, handler=handler)
 
-        await mgr.request(GameRequest(), nxt)
+        with self.assertRaises(PanicError):
+            await mgr.request(GameRequest(), nxt)
 
-        # 复用共享会话做初始化时发现会话已失效：沿用旧行为回退完整登录。
-        self.assertEqual(sdk.login_calls, 1)
-        self.assertEqual(nxt.count("ToolSdkLoginRequest"), 1)
-        self.assertGreaterEqual(nxt.count("LoadIndexRequest"), 2)
+        # 工单 03：自动请求复用共享会话时发现会话已失效，视为顶号并快速失败；
+        # 不再回退完整登录（定时任务/手动动作启动时的回退由工单 03 测试覆盖）。
+        self.assertEqual(sdk.login_calls, 0)
+        self.assertEqual(nxt.count("ToolSdkLoginRequest"), 0)
+        self.assertEqual(nxt.count("LoadIndexRequest"), 1)
         state = shared.snapshot_key(shared.key(12345, 0))
-        self.assertTrue(state.is_valid())
-        self.assertEqual(state.headers["SID"], "sid-after-login")
+        self.assertTrue(state.invalidated)
 
 
 if __name__ == "__main__":

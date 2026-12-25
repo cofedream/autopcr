@@ -328,6 +328,14 @@ class FakeContainer:
         )
         self.viewer_id = 0
         self.user_name = "tester"
+        self.time = int(time.time())
+        self.cron_run = False
+
+    def is_cron_run(self):
+        return self.cron_run
+
+    def set_cron_run(self):
+        self.cron_run = True
 
 
 class FakeNext:
