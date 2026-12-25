@@ -28,6 +28,18 @@ class PreRequestHandler(Component[apiclient]):
         if isinstance(request, ToolSdkLoginRequest):
             self._container.uid = request.uid
             self.pool._on_sdk_login(self._container)
+        elif self._container.uid is None and self._container.session._logged:
+            # 复用共享登录会话时跳过了 ToolSdkLoginRequest，但客户端池仍要
+            # 像完整登录那样记录 uid：active_uids 防同一账号重复请求，回池
+            # 与再次取出时也依赖它。
+            uid = self._container.session.login_uid
+            if uid:
+                self._container.uid = uid
+                try:
+                    self.pool._on_sdk_login(self._container)
+                except BaseException:
+                    self._container.uid = None
+                    raise
         return await next.request(request)
 
 class PreSessionHandler(Component[apiclient]):

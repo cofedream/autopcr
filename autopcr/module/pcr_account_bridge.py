@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Optional, Tuple
 
 from ..constants import BSDK, BSDKNOLOGIN, CHANNEL_OPTION, QSDK
+from ..core.sharedsession import SharedSessionBinding
 from ..util.logger import instance as logger
 
 
@@ -137,6 +138,66 @@ async def resolve_credentials(qid: str, data: Any) -> Credentials:
     if legacy_username and legacy_password:
         return _legacy_credentials(data)
     raise BridgeError("账号尚未配置登录凭据，请在网页端填写账号密码")
+
+
+async def shared_session_for(qid: str, data: Any) -> Optional[SharedSessionBinding]:
+    """为已关联 pcr-account 的账号构造共享登录会话绑定。
+
+    未关联的旧账号、pcr-account 不可用、旧版 pcr-account 没有共享会话接口或
+    关联记录已不存在时返回 ``None``，调用方据此完全沿用原来的登录流程。
+    这里任何失败都不应阻止用旧凭据路径登录。
+    """
+    pcr_account_id = getattr(data, "pcr_account_id", 0) or 0
+    if not pcr_account_id:
+        return None
+    try:
+        service = await get_service()
+    except PcrAccountUnavailable:
+        return None
+    except Exception as exc:  # noqa: BLE001 - 共享会话不可用时回退旧登录流程
+        logger.warning(f"读取 pcr-account 共享会话失败，沿用旧登录流程：{exc}")
+        return None
+    try:
+        shared = getattr(service, "shared_sessions", None)
+        if shared is None:
+            # 旧版 pcr-account（例如 0.2.0）没有共享登录会话接口。
+            return None
+        if not all(
+            hasattr(shared, name)
+            for name in ("key", "pending_key", "request", "login")
+        ):
+            return None
+        user_id = user_id_for(qid)
+        row = None
+        for account in await service.list_accounts(user_id):
+            if account.id == pcr_account_id:
+                row = account
+                break
+        if row is None:
+            return None
+        platform = getattr(row, "platform", None)
+        if platform not in (0, 1):
+            # 台服等不在 autopcr 共享会话范围内。
+            return None
+        try:
+            from pcr_account import expires_at_from_daily_reset as expires_at
+        except Exception:  # noqa: BLE001 - 旧版/精简接口时用等价实现
+            expires_at = None
+        identifier = getattr(row, "account", None) or (
+            f"user:{getattr(row, 'user_id', user_id)}:"
+            f"{getattr(row, 'id', pcr_account_id)}"
+        )
+        return SharedSessionBinding(
+            shared,
+            platform=platform,
+            viewer_id=getattr(row, "viewer_id", None),
+            pending_identifier=identifier,
+            login_uid=identifier,
+            expires_at_from_daily_reset=expires_at,
+        )
+    except Exception as exc:  # noqa: BLE001 - 共享会话不可用时回退旧登录流程
+        logger.warning(f"共享登录会话接口不可用，沿用旧登录流程：{exc}")
+        return None
 
 
 def _legacy_credentials(data: Any) -> Credentials:
