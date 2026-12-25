@@ -133,7 +133,7 @@ pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
 避免和 kanna 等插件互相顶号。顶号保护与定时/手动动作的重登规则见上；未关联的旧本地账号
 保持原行为。
 
-`requirements.txt` 固定 `pcr-account v0.3.0`。0.3.0 提供 `SharedSessions` / `shared_session`
+`requirements.txt` 固定 `pcr-account v0.3.1`。0.3.1 提供 `SharedSessions` / `shared_session`
 与只读查询接口；如果仍使用 0.2.0，autopcr 会自动回退到原来的登录流程（不崩溃，但不会共享
 会话，也没有顶号保护）。
 
@@ -169,7 +169,7 @@ pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
 
 ```bash
 cd /path/to/autopcr
-# 需要 pcr-account 0.3.0 及以上（或集成分支）的 lib
+# 需要 pcr-account 0.3.1 及以上（或集成分支）的 lib
 PYTHONPATH=.:/path/to/pcr-account/lib \
   /path/to/HoshinoBot/.venv/bin/python -m pytest -q
 ```
