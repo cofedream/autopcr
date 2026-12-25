@@ -176,6 +176,11 @@ PYTHONPATH=.:/path/to/pcr-account/lib \
 
 旧版 `pcr-account` 0.2.0 下共享会话集成测试会自动跳过，其余旧路径测试仍可运行。
 
+> **注意**：仓库根目录本身也命名为 `autopcr`，并带有 Hoshino 插件入口 `__init__.py`。
+> 在名为 `autopcr` 的检出目录里直接运行 `pytest` 时，pytest 会把外层根目录优先解析为
+> `autopcr` 包，遮蔽内层真正的 `autopcr/` 实现包，导致 `No module named 'autopcr.core'`。
+> 请在本仓库的 git worktree（或改名后的检出目录，如 `autopcr-tests`）中运行上述测试命令。
+
 ## Credits
 
 - aiorequests 来自 [HoshinoBot](https://github.com/Ice-Cirno/HoshinoBot)
