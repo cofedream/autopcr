@@ -223,6 +223,11 @@ class Account(ModuleManager):
             platform_type,
             self._parent.farmer
         ))
+        # 已关联 pcr-account 且共享会话接口可用时，让 sessionmgr 在锁内采用/
+        # 发布共享登录会话；否则 sdk 上没有该绑定，完全沿用旧登录流程。
+        shared_session = await pcr_bridge.shared_session_for(self.qq, self.data)
+        if shared_session is not None:
+            sdk.shared_session = shared_session
         if creds.channel == BSDK:
             async def on_bili_login(uid: str, access_key: str):
                 await self._post_bili_login(creds, uid, access_key)
