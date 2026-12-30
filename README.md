@@ -133,8 +133,9 @@ pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
 避免和 kanna 等插件互相顶号。顶号保护与定时/手动动作的重登规则见上；未关联的旧本地账号
 保持原行为。
 
-`requirements.txt` 固定 `pcr-account v0.3.2`。0.3.1 起提供 `SharedSessions` / `shared_session`
-与只读查询接口；0.3.2 将 `clan_battle/top` 这类预期业务错误的日志从 ERROR 降为 WARNING。
+`requirements.txt` 固定 `pcr-account v0.3.3`。0.3.1 起提供 `SharedSessions` / `shared_session`
+与只读查询接口；0.3.2 将 `clan_battle/top` 这类预期业务错误的日志从 ERROR 降为 WARNING；
+0.3.3 把游戏维护响应识别为 `MaintenanceError`，不再误判为会话失效或触发续期/过码。
 如果仍使用 0.2.0，autopcr 会自动回退到原来的登录流程（不崩溃，但不会共享会话，也没有顶号保护）。
 
 ## 游戏数据（共享 pcr-data）
@@ -169,7 +170,7 @@ pcr-account 插件壳的默认目录。详细说明见 pcr-account 的 README。
 
 ```bash
 cd /path/to/autopcr
-# 需要 pcr-account 0.3.2 及以上（或集成分支）的 lib
+# 需要 pcr-account 0.3.3 及以上（或集成分支）的 lib
 PYTHONPATH=.:/path/to/pcr-account/lib \
   /path/to/HoshinoBot/.venv/bin/python -m pytest -q
 ```
