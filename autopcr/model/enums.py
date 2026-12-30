@@ -32,6 +32,8 @@ class eInventoryType(IntEnum):
     LabyrinthUnit = 27
     AlphaRupee = 28
     LabyrinthTreasureBox = 29
+    InvasionRelic = 30
+    BattlepassPoint = 31
     EquipmentBox = 50
     SeasonPassStamina = 51
     PaidItem = 52
@@ -81,6 +83,16 @@ class ePromotionLevel(IntEnum):
     LEVEL_38 = 38
     LEVEL_39 = 39
     LEVEL_40 = 40
+    LEVEL_41 = 41
+    LEVEL_42 = 42
+    LEVEL_43 = 43
+    LEVEL_44 = 44
+    LEVEL_45 = 45
+    LEVEL_46 = 46
+    LEVEL_47 = 47
+    LEVEL_48 = 48
+    LEVEL_49 = 49
+    LEVEL_50 = 50
 
 class ePartyType(IntEnum):
     QUEST = 1
@@ -173,11 +185,27 @@ class ePartyType(IntEnum):
     SEVEN_SPECIAL_PLUS_BOSS = 124
     CROWN_QUEST = 125
     CROWN_SCENARIO_BOSS = 126
+    INVASION_SINGLE_1 = 141
+    INVASION_SINGLE_2 = 142
+    INVASION_SINGLE_3 = 143
+    INVASION_SINGLE_4 = 144
+    INVASION_TRIPLE_1 = 145
+    INVASION_TRIPLE_2 = 146
+    INVASION_TRIPLE_3 = 147
     LABYRINTH = 131
     LABYRINTH_EX_1 = 132
     LABYRINTH_EX_2 = 133
     LABYRINTH_EX_3 = 134
     MINI_RAID = 151
+    HUNT = 161
+    EMPRESS_MAIN_BATTLE = 171
+    SECRET_DUNGEON = 191
+    EMPRESS_RAID_BOSS_BATTLE_1 = 1009
+    EMPRESS_RAID_BOSS_BATTLE_2 = 1010
+    EMPRESS_RAID_BOSS_BATTLE_3 = 1011
+    EMPRESS_RAID_BOSS_BATTLE_4 = 1012
+    EMPRESS_RAID_BOSS_BATTLE_5 = 1013
+    EMPRESS_RAID_BOSS_BATTLE_6 = 1014
 
 class eClanRole(IntEnum):
     MEMBER = 0
@@ -351,6 +379,12 @@ class eSystemId(IntEnum):
     CHARA_EXCHANGE_TICKET = 908
     TRIAL_BATTLE = 909
     DAILY_TASK = 910
+    BATTLEPASS = 911
+    SFC_ADVANCE_CAMPAIGN = 912
+    INVASION = 137
+    HUNT = 139
+    EMPRESS = 140
+    STAMINA_POINT_SHOP = 990004
     TRAVEL = 1001
     HATSUNE_TOP = 6001
     HATSUNE_GACHA = 6002
@@ -430,6 +464,7 @@ class eShopItemBannerType(IntEnum):
     NONE = 0
     RED_RIBBON = 1
     BLUE_RIBBON = 2
+    SPECIAL_SHOP = 3
     GREEN_RIBBON = 3
     INVALID_VALUE = -1
 
@@ -546,6 +581,8 @@ class eGachaDrawType(IntEnum):
     SpFesDiscount10Shot = 11
     INVALID_VALUE = -1
     TicketMultiPull10 = 12
+    TicketExclusive = 13
+    TicketExclusive10 = 14
     Single_Ticket_10 = 9000
     Temp_Ticket_10 = 9003
     Monthly_Free_Single = 9005
@@ -754,6 +791,9 @@ class eParamType(IntEnum):
     DEBUFF_ENHANCE = 109
     HEAL_ENHANCE = 110
     ENERGY_CHARGE = 111
+    WHOLE_DAMAGE_UP = 112
+    WHOLE_DAMAGE_CUT = 113
+    TRANSCEND_DAMAGE = 114
 
 class eSeasonPackType(IntEnum):
     TRAINING_PACK = 1
@@ -784,6 +824,8 @@ class eBattleContentSupportPostType(IntEnum):
     LABYRINTH_BOSS = 12
     MRE = 13
     TALENT_QUEST = 14
+    INVASION_SINGLE = 15
+    INVASION_TRIPLE = 16
     INVALID_VALUE = -1
 
 class eSupportType(IntEnum):
@@ -802,6 +844,7 @@ class eLimitedMissionCategoryStatusType(IntEnum):
     NONE = 0
     CATEGORY_EFFECT = 2
     GROUP_EFFECT = 3
+    ALL_CLEAR = 4
     INVALID_VALUE = -1
 
 class eLabyrinthStatusType(IntEnum):
@@ -837,6 +880,7 @@ class eLabyrinthBlockType(IntEnum):
     RELIC = 6
     SHOP = 7
     BOSS_QUEST = 8
+    HELL_QUEST = 9
     INVALID_VALUE = -1
 
 class eFpcPeriod(IntEnum):
@@ -856,4 +900,3 @@ class eRoundEventResultType(IntEnum):
     FAILURE = 2
     END = 3
     INVALID_VALUE = -1
-

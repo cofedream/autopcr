@@ -668,6 +668,8 @@ class GachaExchangePointResponse(ResponseBase):
     growth_unit_info: GachaGrowthUnitInfo = None
     remain_limit_count_bonus: int = None
     bonus_reward_info_list: GachaBonusResultList = None
+    remain_limit_count_bonus_list: List[GachaBonusTargetUnitInfo] = None
+    remain_limit_count_bonus_list_by_gacha: List[GachaBonusTargetUnitInfoList] = None
 class GachaExecResponse(ResponseBase):
     reward_info_list: List[InventoryInfo] = None
     prize_reward_info: PrizeRewardInfo = None
@@ -679,6 +681,7 @@ class GachaExecResponse(ResponseBase):
     user_gold: UserGold = None
     bonus_reward_info_list: GachaBonusResultList = None
     remain_limit_count_bonus: int = None
+    remain_limit_count_bonus_list: List[GachaBonusTargetUnitInfo] = None
     remain_exec_gacha_bonus: int = None
     exec_bonus_reward_info_list: List[InventoryInfo] = None
     connect_coin_info: InventoryInfo = None
@@ -695,6 +698,14 @@ class GachaIndexResponse(ResponseBase):
     current_gacha_point: int = None
     ticket_gacha_info: List[TicketGachaParameter] = None
     resident_gacha_point_reset: GachaPointReset = None
+    resident_fg1_exec_cnt: int = None
+    resident_fg1_last_exec_time: int = None
+    resident_fg10_exec_cnt: int = None
+    resident_fg10_last_exec_time: int = None
+    resident_exchange_num: int = None
+    resident_max_exchange_num: int = None
+    resident_need_exchange: bool = None
+    resident_finished_info: MonthlyGachaInfo = None
 class GachaPrizeHistoryResponse(ResponseBase):
     gacha_prize_history_list: List[GachaPrizeHistoryList] = None
 class GachaPrizeRewardResponse(ResponseBase):
@@ -1731,6 +1742,12 @@ class RoomMultiGiveGiftResponse(ResponseBase):
     user_gift_item_list: List[InventoryInfo] = None
 class RoomMultiLevelUpEndResponse(ResponseBase):
     user_room_item_list: List[RoomUserItem] = None
+class RoomMultiLevelUpResponse(ResponseBase):
+    user_room_item_list: List[RoomUserItem] = None
+    reward_list: List[InventoryInfo] = None
+    stamina_info: UserStaminaInfo = None
+    add_present_count: int = None
+    item_data: List[InventoryInfo] = None
 class RoomMysetDeleteResponse(ResponseBase):
     pass
 class RoomMysetListResponse(ResponseBase):
@@ -3707,7 +3724,6 @@ class MreBattleSkipResponse(ResponseBase):
     after_target_boss_info: MreBossInfo = None
     clear_reward_list: List[InventoryInfo] = None
     challenge_reward_list: List[InventoryInfo] = None
-    item_list: List[InventoryInfo] = None
     user_jewel: UserJewel = None
     user_gold: UserGold = None
     add_present_count: int = None

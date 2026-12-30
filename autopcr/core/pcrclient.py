@@ -715,7 +715,8 @@ class pcrclient(apiclient):
         return await self.request(req)
 
     async def get_gacha_resident_index(self):
-        req = GachaMonthlyIndexRequest()
+        # 12.6.1 起凭证扭蛋信息并入 gacha/index，不再提供 gacha/resident。
+        req = GachaIndexRequest()
         return await self.request(req)
 
     async def gacha_select_prize(self, prizegacha_id: int, item_id: int):
@@ -1052,9 +1053,13 @@ class pcrclient(apiclient):
         return await self.request(req)
 
     async def room_level_up_item(self, floor_number: int, item: RoomUserItem):
-        req = RoomLevelUpStartRequest()
-        req.floor_number = floor_number
-        req.serial_id = item.serial_id
+        req = RoomMultiLevelUpRequest()
+        req.level_up_list = [ItemLevelUpData(serial_id=item.serial_id, after_level=item.room_item_level + 1)]
+        return await self.request(req)
+
+    async def room_multi_level_up(self, level_up_list: List[ItemLevelUpData]):
+        req = RoomMultiLevelUpRequest()
+        req.level_up_list = level_up_list
         return await self.request(req)
 
     async def draw_chara_fortune(self):
@@ -1095,9 +1100,10 @@ class pcrclient(apiclient):
         return await self.request(req)
 
     async def shop_buy_item(self, shop_id, bought_list: List[int]):
-        req = ShopBuyMultipleRequest()
+        # 12.6.1 起 shop/buy_multiple 移除，改用 shop/buy_bulk（每次购买 1 个）。
+        req = ShopBuyBulkRequest()
         req.system_id = shop_id
-        req.slot_ids = bought_list
+        req.buy_item_list = [BuyBulkBuyItemList(slot_id=slot_id, count=1) for slot_id in bought_list]
         req.current_currency_num = self.data.get_shop_gold(shop_id)
         return await self.request(req)
 

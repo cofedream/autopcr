@@ -955,6 +955,12 @@ class GachaBonusItem(BaseModel):
     reward_id: int = None
     reward_count: int = None
     is_limit_count_reward: bool = None
+class GachaBonusTargetUnitInfo(BaseModel):
+    target_unit_id: int = None
+    count: int = None
+class GachaBonusTargetUnitInfoList(BaseModel):
+    gacha_id: int = None
+    remain_limit_count_bonus_list: List[GachaBonusTargetUnitInfo] = None
 class ExchangePointBonusInfo(BaseModel):
     balloon_id: int = None
     balloon_text_color: str = None
@@ -983,6 +989,7 @@ class GachaParameter(BaseModel):
     select_pickup_slot_num: int = None
     priority_list: List[int] = None
     remain_limit_count_bonus: int = None
+    remain_limit_count_bonus_list: List[GachaBonusTargetUnitInfo] = None
     remain_exec_gacha_bonus: int = None
     original_gacha_id: int = None
     remain_exec_count: int = None
@@ -2124,12 +2131,14 @@ class RoomFloorLayout(BaseModel):
     floor: List[RoomItemPosition] = None
     wall: List[RoomItemPosition] = None
     theme: RoomTheme = None
+class ItemLevelUpData(BaseModel):
+    serial_id: int = None
+    after_level: int = None
 class RoomUserItem(BaseModel):
     serial_id: int = None
     room_item_id: int = None
     room_item_level: int = None
     RoomItemSkinId: int = None
-    level_up_end_time: int = None
     item_base_time: int = None
     item_count: int = None
 class MaxExecNumList(BaseModel):
@@ -3180,6 +3189,7 @@ class MonthlyGachaInfo(BaseModel):
     exchange_num: int = None
     max_exchange_num: int = None
     gacha_point_info: GachaPointInfo = None
+    supply_unit_id_list: List[int] = None
 class SevenStoryInfo(BaseModel):
     story_id: int = None
     status: int = None

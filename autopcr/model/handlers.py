@@ -403,6 +403,20 @@ class RoomLevelUpStartResponse(responses.RoomLevelUpStartResponse):
 
 
 @handles
+class RoomMultiLevelUpResponse(responses.RoomMultiLevelUpResponse):
+    async def update(self, mgr: datamgr, request):
+        if self.item_data:
+            for item in self.item_data:
+                mgr.update_inventory(item)
+        if self.reward_list:
+            for item in self.reward_list:
+                mgr.update_inventory(item)
+        if self.stamina_info:
+            mgr.stamina = self.stamina_info.user_stamina
+            mgr.stamina_full_recovery_time = self.stamina_info.stamina_full_recovery_time
+
+
+@handles
 class QuestSkipResponse(responses.QuestSkipResponse):
     async def update(self, mgr: datamgr, request):
         if self.quest_result_list:
@@ -730,7 +744,7 @@ class SevenMissionAcceptResponse(responses.SevenMissionAcceptResponse):
 @handles
 class MreBattleSkipResponse(responses.MreBattleSkipResponse):
     async def update(self, mgr: datamgr, request):
-        for reward_list in (self.clear_reward_list, self.challenge_reward_list, self.item_list):
+        for reward_list in (self.clear_reward_list, self.challenge_reward_list):
             for item in reward_list or []:
                 mgr.update_inventory(item)
         if self.user_gold:

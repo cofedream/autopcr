@@ -9,9 +9,17 @@ PYDANTIC_V2 = PYDANTIC_VERSION.split(".", 1)[0] == "2"
 
 _MODEL_FIELD_FIXES = {
     ("responses", "HatsuneTopResponse"): lambda: {
-        "event_status": import_module(".common", __spec__.parent).HatsuneEventStatus,
+        "event_status": Union[
+            import_module(".common", __spec__.parent).HatsuneEventStatus,
+            List[import_module(".common", __spec__.parent).HatsuneEventStatus],
+        ],
     },
-    ("common", "DungeonUnit"): lambda: {"skill_limit_counter": int},
+    ("common", "DungeonUnit"): lambda: {
+        "skill_limit_counter": Union[
+            int,
+            List[import_module(".common", __spec__.parent).SkillLimitCounter],
+        ],
+    },
     ("common", "CaravanCoinShopData"): lambda: {"season_id": int},
     ("common", "ExtraEquipSlot"): lambda: {"slot": int},
     ("common", "ProfileQuestInfo"): lambda: {
